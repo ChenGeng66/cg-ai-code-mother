@@ -1,0 +1,69 @@
+# ============================================================
+# 项目本地开发环境（Docker Compose）
+# 用法：在项目根目录执行  docker compose up -d
+# 说明：
+#   - MySQL 容器首次启动会自动执行 ./sql/ 下的 .sql 脚本完成建库建表
+#   - 数据通过命名卷 mysql-data 持久化，容器删除后数据不丢失
+#   - 生产环境请务必修改 root 密码（建议改用 .env 环境变量）
+# ============================================================
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: cg-ai-code-mother-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: cg_ai_code_mother
+      TZ: Asia/Shanghai
+    ports:
+      # 本机 3306 已被 Windows MySQL80 服务占用，宿主机改用 3307 映射容器 3306
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 后端服务（多阶段 Dockerfile 构建，头像文件落在 uploads-data 卷）
+  # 说明：JWT_SECRET / DB_PASSWORD 通过 .env 注入，不写入镜像与仓库
+  app:
+    build: .
+    container_name: cg-ai-code-mother-server
+    restart: unless-stopped
+    ports:
+      # 本机 8123 被另一项目 g-ai-agent 占用，宿主机改用 8124 映射容器 8123
+      - "8124:8123"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/cg_ai_code_mother?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      APP_UPLOAD_DIR: /app/uploads
+      TZ: Asia/Shanghai
+    volumes:
+      - uploads-data:/app/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # 如需 Token 黑名单 / 缓存，取消下面注释即可启用 Redis
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: cg-ai-code-mother-redis
+  #   restart: unless-stopped
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - redis-data:/data
+
+volumes:
+  mysql-data:
+  uploads-data:
+  # redis-data:

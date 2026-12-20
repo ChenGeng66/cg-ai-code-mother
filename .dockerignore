@@ -1,0 +1,17 @@
+target/
+.git/
+.gitignore
+.gitattributes
+.idea/
+.vscode/
+.workbuddy/
+uploads/
+.env
+config/application.yml
+docs/
+sql/
+cg-ai-code-mother-fronted/
+*.iml
+HELP.md
+mvnw
+mvnw.cmd

@@ -1,0 +1,53 @@
+spring:
+  application:
+    name: cg-ai-code-mother-backend
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3307/cg_ai_code_mother?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
+    username: root
+    password: ${DB_PASSWORD:}
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 2MB
+
+server:
+  port: 8123
+  servlet:
+    context-path: /api
+
+# 登录态 JWT 配置（HS256）
+# 密钥通过环境变量 / 本地配置注入，切勿提交明文（见 application-example.yml）
+jwt:
+  secret: ${JWT_SECRET:}
+  expire-hours: 168
+
+# 上传文件本地存储目录（容器中由 APP_UPLOAD_DIR 覆盖为 /app/uploads）
+app:
+  upload:
+    dir: ./uploads
+
+# MyBatis-Plus：数据库列名为驼峰（userAccount 等），关闭下划线转驼峰
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: false
+  global-config:
+    db-config:
+      logic-delete-field: isDelete
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# springdoc / Knife4j 接口文档配置
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+  group-configs:
+    - group: default
+      paths-to-match: /**
+      packages-to-scan: com.cg.cgaicodemother
+
+knife4j:
+  enable: true
+

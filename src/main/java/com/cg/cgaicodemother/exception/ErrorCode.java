@@ -1,0 +1,55 @@
+package com.cg.cgaicodemother.exception;
+
+import lombok.Getter;
+
+/**
+ * 自定义错误码
+ *
+ * <p>编码规则：前 3 位对齐主流 HTTP 状态码，后 2 位为业务细分序号，便于理解和排查。
+ * 例如：未登录 = 40100（对齐 HTTP 401 Unauthorized），无权限 = 40300（对齐 HTTP 403 Forbidden）。
+ */
+@Getter
+public enum ErrorCode {
+
+    /* ========== 成功 ========== */
+    SUCCESS(0, "ok"),
+
+    /* ========== 4xx 客户端错误 ========== */
+    /** 请求参数错误（对齐 HTTP 400） */
+    PARAMS_ERROR(40000, "请求参数错误"),
+    /** 未登录（对齐 HTTP 401） */
+    NOT_LOGIN_ERROR(40100, "未登录"),
+    /** 账号或密码错误（对齐 HTTP 401，业务细分） */
+    LOGIN_ERROR(40101, "账号或密码错误"),
+    /** 无权限（对齐 HTTP 403） */
+    NO_AUTH_ERROR(40300, "无权限"),
+    /** 请求资源不存在（对齐 HTTP 404） */
+    NOT_FOUND_ERROR(40400, "请求数据不存在"),
+    /** 请求方式不支持（对齐 HTTP 405） */
+    METHOD_NOT_ALLOWED_ERROR(40500, "请求方式不支持"),
+    /** 重复请求 / 资源冲突（对齐 HTTP 409） */
+    CONFLICT_ERROR(40900, "请求冲突"),
+    /** 账号已存在（对齐 HTTP 409，业务细分） */
+    ACCOUNT_EXIST(40901, "账号已存在"),
+    /** 请求过于频繁 / 限流（对齐 HTTP 429） */
+    TOO_MANY_REQUESTS_ERROR(42900, "请求过于频繁，请稍后再试"),
+
+    /* ========== 5xx 服务端错误 ========== */
+    /** 系统内部异常（对齐 HTTP 500） */
+    SYSTEM_ERROR(50000, "系统内部异常"),
+    /** 操作失败（对齐 HTTP 500，业务细分） */
+    OPERATION_ERROR(50001, "操作失败"),
+    /** 第三方服务调用失败（对齐 HTTP 502，业务细分） */
+    THIRD_PARTY_ERROR(50200, "第三方服务调用失败");
+
+    /** 错误码 */
+    private final int code;
+
+    /** 错误信息 */
+    private final String message;
+
+    ErrorCode(int code, String message) {
+        this.code = code;
+        this.message = message;
+    }
+}

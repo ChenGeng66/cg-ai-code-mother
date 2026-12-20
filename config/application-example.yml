@@ -1,0 +1,12 @@
+# ============================================================
+# 本地开发配置模板
+# 用法：复制本文件为 config/application.yml，并填入你自己的值
+# config/application.yml 已被 .gitignore 忽略，不会提交到仓库
+# Spring Boot 会自动加载 ./config/ 下的配置并覆盖 classpath 中的同名配置
+# ============================================================
+spring:
+  datasource:
+    password: 这里填你自己的数据库密码
+
+jwt:
+  secret: 这里填一个随机长字符串（建议 32 字节以上，如 openssl rand -hex 32）
