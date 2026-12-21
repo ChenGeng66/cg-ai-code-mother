@@ -77,7 +77,7 @@ public class AppManageService {
         app.setCodeGenType(codeGenType);
         app.setDeployKey(generateDeployKey());
         app.setPriority(0);
-        app.setIsDelete(0);
+        app.setDeleted(0);
         appMapper.insert(app);
         return AppInfoVO.from(appMapper.selectById(app.getId()));
     }
@@ -119,7 +119,7 @@ public class AppManageService {
         checkUserPage(pageNum, pageSize);
         LambdaQueryWrapper<App> qw = new LambdaQueryWrapper<App>()
                 .eq(App::getUserId, userId)
-                .eq(App::getIsDelete, 0)
+                .eq(App::getDeleted, 0)
                 .like(StrUtil.isNotBlank(appName), App::getAppName, StrUtil.trim(appName))
                 .orderByDesc(App::getId);
         Page<App> page = appMapper.selectPage(new Page<>(pageNum, pageSize), qw);
@@ -133,7 +133,7 @@ public class AppManageService {
         checkUserPage(pageNum, pageSize);
         LambdaQueryWrapper<App> qw = new LambdaQueryWrapper<App>()
                 .gt(App::getPriority, 0)
-                .eq(App::getIsDelete, 0)
+                .eq(App::getDeleted, 0)
                 .like(StrUtil.isNotBlank(appName), App::getAppName, StrUtil.trim(appName))
                 .orderByDesc(App::getPriority)
                 .orderByDesc(App::getId);
@@ -225,7 +225,7 @@ public class AppManageService {
     }
 
     private static boolean isDeleted(App app) {
-        return app.getIsDelete() != null && app.getIsDelete() == 1;
+        return app.getDeleted() != null && app.getDeleted() == 1;
     }
 
     /** 生成 6 位英文数字 deployKey，查重重试；唯一索引兜底并发 */

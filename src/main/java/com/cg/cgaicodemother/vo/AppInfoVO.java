@@ -24,6 +24,8 @@ public class AppInfoVO implements Serializable {
     private LocalDateTime editTime;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
+    /** 是否删除：0-否 / 1-是（管理端查询可据此区分已删除记录） */
+    private Integer isDelete;
 
     public static AppInfoVO from(App app) {
         if (app == null) {
@@ -42,6 +44,7 @@ public class AppInfoVO implements Serializable {
         vo.setEditTime(app.getEditTime());
         vo.setCreateTime(app.getCreateTime());
         vo.setUpdateTime(app.getUpdateTime());
+        vo.setIsDelete(app.getDeleted());
         return vo;
     }
 }
