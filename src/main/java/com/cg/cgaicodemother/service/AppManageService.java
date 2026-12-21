@@ -17,7 +17,10 @@ import com.cg.cgaicodemother.exception.BusinessException;
 import com.cg.cgaicodemother.exception.ErrorCode;
 import com.cg.cgaicodemother.exception.ThrowUtils;
 import com.cg.cgaicodemother.mapper.AppMapper;
+import com.cg.cgaicodemother.service.ai.AppCodeStorage;
+import com.cg.cgaicodemother.vo.AppFileVO;
 import com.cg.cgaicodemother.vo.AppInfoVO;
+import com.cg.cgaicodemother.vo.PreviewVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -49,9 +52,15 @@ public class AppManageService {
     private static final int DEPLOY_KEY_LENGTH = 6;
 
     private final AppMapper appMapper;
+    private final AppCodeStorage appCodeStorage;
+    private final ChatMessageService chatMessageService;
 
-    public AppManageService(AppMapper appMapper) {
+    public AppManageService(AppMapper appMapper,
+                            AppCodeStorage appCodeStorage,
+                            ChatMessageService chatMessageService) {
         this.appMapper = appMapper;
+        this.appCodeStorage = appCodeStorage;
+        this.chatMessageService = chatMessageService;
     }
 
     // ==================== 用户端 ====================
@@ -75,6 +84,7 @@ public class AppManageService {
         app.setAppName(appName);
         app.setInitPrompt(prompt);
         app.setCodeGenType(codeGenType);
+        app.setGenerated(0);
         app.setDeployKey(generateDeployKey());
         app.setPriority(0);
         app.setDeleted(0);
@@ -94,13 +104,14 @@ public class AppManageService {
     }
 
     /**
-     * 用户删除自己的应用（逻辑删除 + 置空 deployKey 释放唯一键）
+     * 用户删除自己的应用（逻辑删除 + 置空 deployKey 释放唯一键 + 清理代码目录与对话记录）
      */
     public void deleteOwn(Long appId) {
         Long userId = requireLoginUserId();
-        getOwnedApp(userId, appId);
+        App app = getOwnedApp(userId, appId);
         int rows = appMapper.logicDeleteById(appId);
         ThrowUtils.throwIf(rows == 0, ErrorCode.NOT_FOUND_ERROR, "应用不存在");
+        cleanupAfterDelete(app);
     }
 
     /**
@@ -109,6 +120,22 @@ public class AppManageService {
     public AppInfoVO detailOwn(Long appId) {
         Long userId = requireLoginUserId();
         return AppInfoVO.from(getOwnedApp(userId, appId));
+    }
+
+    /** 预览：内联 HTML（归属校验后读取，受控接口） */
+    public PreviewVO preview(Long appId) {
+        Long userId = requireLoginUserId();
+        App app = getOwnedApp(userId, appId);
+        return new PreviewVO(appCodeStorage.buildInlineHtml(app.getCodeGenType(), appId));
+    }
+
+    /** 源码：原始文件列表（归属校验后读取，受控接口） */
+    public List<AppFileVO> source(Long appId) {
+        Long userId = requireLoginUserId();
+        App app = getOwnedApp(userId, appId);
+        return appCodeStorage.readFiles(app.getCodeGenType(), appId).stream()
+                .map(f -> new AppFileVO(f.path(), f.content()))
+                .toList();
     }
 
     /**
@@ -152,6 +179,7 @@ public class AppManageService {
         ThrowUtils.throwIf(rows == 0, ErrorCode.NOT_FOUND_ERROR, "应用不存在");
         if (app != null) {
             log.info("管理员删除应用 id={}, 原所有者 userId={}", appId, app.getUserId());
+            cleanupAfterDelete(app);
         }
     }
 
@@ -226,6 +254,20 @@ public class AppManageService {
 
     private static boolean isDeleted(App app) {
         return app.getDeleted() != null && app.getDeleted() == 1;
+    }
+
+    /** 删除应用后的联动清理：代码目录 + 对话记录；失败静默，不影响逻辑删除成功 */
+    private void cleanupAfterDelete(App app) {
+        try {
+            appCodeStorage.delete(app.getCodeGenType(), app.getId());
+        } catch (Exception e) {
+            log.warn("清理应用代码目录失败 appId={}: {}", app.getId(), e.getMessage());
+        }
+        try {
+            chatMessageService.deleteByApp(app.getId());
+        } catch (Exception e) {
+            log.warn("清理应用对话记录失败 appId={}: {}", app.getId(), e.getMessage());
+        }
     }
 
     /** 生成 6 位英文数字 deployKey，查重重试；唯一索引兜底并发 */

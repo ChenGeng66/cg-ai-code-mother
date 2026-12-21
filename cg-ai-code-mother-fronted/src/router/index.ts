@@ -38,6 +38,12 @@ const router = createRouter({
       meta: { title: '我的应用', requiresAuth: true },
     },
     {
+      path: '/app/chat/:id',
+      name: 'appChat',
+      component: () => import('@/views/AppChatView.vue'),
+      meta: { title: '应用对话', requiresAuth: true },
+    },
+    {
       path: '/app/:id',
       name: 'appDetail',
       component: () => import('@/views/AppDetailView.vue'),

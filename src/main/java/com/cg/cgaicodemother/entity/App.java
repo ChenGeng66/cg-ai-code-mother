@@ -39,6 +39,10 @@ public class App implements Serializable {
     /** 代码生成类型：single / multi */
     private String codeGenType;
 
+    /** 是否已生成过代码：0-否 / 1-是（首次生成后置 1）。generated 是 MySQL 8.0 保留字，须反引号转义 */
+    @TableField("`generated`")
+    private Integer generated;
+
     /** 部署标识（6 位英文数字，唯一） */
     private String deployKey;
 

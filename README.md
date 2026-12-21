@@ -12,9 +12,11 @@ AI 代码生成平台（用户模块、AI 应用生成模块均已按排期完�
 
 | 路径 | 说明 |
 | --- | --- |
-| `docs/` | 用户模块需求（01）/方案（02）/排期（03）；AI 模块需求（04）/方案（05）/排期（06） |
+| `docs/` | 用户模块需求（01）/方案（02）/排期（03）；AI 模块需求（04）/方案（05）/排期（06）；应用模块需求（07）/方案（08）/排期（09） |
 | `sql/01-user.sql` | 用户表建表脚本与初始管理员种子数据 |
-| `sql/02-ai-app.sql` | AI 应用表建表脚本 |
+| `sql/02-ai-app.sql` | 旧 AI 应用表建表脚本 |
+| `sql/03-app.sql` | 平台化 app 表（含 `generated` 标记） |
+| `sql/04-chat-message.sql` | 应用对话消息表 |
 | `src/` | 后端源码（`com.cg.cgaicodemother`） |
 | `cg-ai-code-mother-fronted/` | 前端 Vue 项目（注意目录名是 fronted） |
 | `Dockerfile` / `.dockerignore` | 后端多阶段构建镜像 |
@@ -97,6 +99,21 @@ ai:
 - 生成代码在 Docker 运行时落盘到容器 `/app/uploads/app-code/{userId}/{appId}/`，物理位置是命名卷 `uploads-data`（删除/重建容器不丢）；本机运行时在项目根目录 `./uploads/app-code/{userId}/{appId}/`。
 
 详细方案见 `docs/05-AI应用生成模块-方案设计.md`，验收清单见 `docs/06-AI应用生成模块-开发排期.md`。
+
+## 平台化应用模块（新链路）
+
+从单机代码生成工具升级为平台：主页输入提示词即创建应用（入库），拿到 appId 后进入对话页，系统用初始提示词自动与 AI 对话生成网站，生成后可实时预览、继续用自然语言优化。**新链路与上面的旧 AI 模块并存、互不干扰**（旧 `ai_app` 链路零侵入保留）。
+
+- **创建/管理**：`POST /app/manage/create`（initPrompt 必填）、`/app/manage/update/{id}`、`/app/manage/delete/{id}`、`/app/manage/detail/{id}`、`/app/manage/list`、`/app/manage/featured`（每页 ≤20）；管理员端 `/admin/app/**`
+- **统一生成**：`POST /app/chat/gen-code`（SSE 流式，请求 `{appId, message}`；前端不区分首次/继续，后端按 `app.generated` 判断，首次可用 initPrompt 兜底）
+- **对话历史**：`GET /app/chat/{appId}/messages`（按 id 正序，每轮落 user + assistant 两条）
+- **预览/源码**：`GET /app/manage/{appId}/preview`（内联 HTML）、`/app/manage/{appId}/source`（原始文件），均需归属校验
+- **存储**：代码落盘 `uploads/app-code/{codeGenType}_{appId}/`（如 `single_1`、`multi_2`），目录由 appId 查 codeGenType 推导、不入库；删除应用联动清理目录与对话记录
+- **前端页面**：`/`（创建入口）、`/app/chat/:id`（对话页：消息列表 + 逐字代码 + iframe 预览）
+
+> 部署功能（对外发布链接）本期未含，另起章节。新链路代码目录与旧链路 `app-code/{userId}/{appId}/` 并存，互不干扰。
+
+需求见 `docs/07-应用模块-需求.md`，方案（含实现记录）见 `docs/08-应用模块-方案设计.md`，排期与验收见 `docs/09-应用模块-开发排期.md`。
 
 ## 常用校验命令
 

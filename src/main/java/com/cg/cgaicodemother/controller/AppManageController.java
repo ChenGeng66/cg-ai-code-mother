@@ -5,7 +5,9 @@ import com.cg.cgaicodemother.common.Result;
 import com.cg.cgaicodemother.dto.AppCreateDTO;
 import com.cg.cgaicodemother.dto.AppUpdateDTO;
 import com.cg.cgaicodemother.service.AppManageService;
+import com.cg.cgaicodemother.vo.AppFileVO;
 import com.cg.cgaicodemother.vo.AppInfoVO;
+import com.cg.cgaicodemother.vo.PreviewVO;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * 应用模块接口 - 用户端（路径不加 /api，context-path 已为 /api）。
@@ -73,5 +77,17 @@ public class AppManageController {
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize) {
         return Result.success(appManageService.listFeatured(appName, pageNum, pageSize));
+    }
+
+    /** 预览（内联 HTML，归属校验后读取） */
+    @GetMapping("/{appId}/preview")
+    public Result<PreviewVO> preview(@PathVariable Long appId) {
+        return Result.success(appManageService.preview(appId));
+    }
+
+    /** 源码（原始文件列表，归属校验后读取） */
+    @GetMapping("/{appId}/source")
+    public Result<List<AppFileVO>> source(@PathVariable Long appId) {
+        return Result.success(appManageService.source(appId));
     }
 }

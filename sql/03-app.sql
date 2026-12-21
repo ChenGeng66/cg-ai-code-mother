@@ -16,6 +16,7 @@ CREATE TABLE app
     cover        VARCHAR(512)          DEFAULT NULL COMMENT '应用封面 URL',
     initPrompt   TEXT                  DEFAULT NULL COMMENT '应用初始化 prompt',
     codeGenType  VARCHAR(64)           DEFAULT NULL COMMENT '代码生成类型（枚举：single / multi）',
+    `generated`  TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '是否已生成过代码：0-否 1-是',
     deployKey    VARCHAR(64)           DEFAULT NULL COMMENT '部署标识（6 位英文数字，唯一）',
     deployedTime DATETIME              DEFAULT NULL COMMENT '部署时间',
     priority     INT          NOT NULL DEFAULT 0 COMMENT '优先级（>0 视为精选，越大越靠前）',

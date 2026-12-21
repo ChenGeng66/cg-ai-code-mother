@@ -41,3 +41,38 @@ export interface SseError {
   code: number
   message: string
 }
+
+/* ========== 本期平台化应用（/app/manage + /app/chat） ========== */
+
+/** 平台化应用信息（对应后端 AppInfoVO） */
+export interface PlatformApp {
+  id: number
+  appName: string
+  cover?: string | null
+  initPrompt?: string | null
+  codeGenType: GenerateMode
+  deployKey?: string | null
+  deployedTime?: string | null
+  priority?: number
+  userId?: number
+  editTime?: string | null
+  createTime?: string | null
+  updateTime?: string | null
+  isDelete?: number
+}
+
+/** 创建应用请求 */
+export interface CreateAppPayload {
+  initPrompt: string
+  appName?: string
+  codeGenType?: GenerateMode
+}
+
+/** 对话消息（对应后端 ChatMessageVO） */
+export interface ChatMessage {
+  id: number
+  appId: number
+  role: 'user' | 'assistant'
+  content: string
+  createTime?: string | null
+}

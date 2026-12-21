@@ -5,7 +5,10 @@ import type {
   AppDetail,
   AppFile,
   AppInfo,
+  ChatMessage,
+  CreateAppPayload,
   GenerateMode,
+  PlatformApp,
   SseCode,
   SseError,
   SseResult,
@@ -124,4 +127,53 @@ export function generateAppApi(requirement: string, mode: GenerateMode, handlers
 /** 修改应用（流式） */
 export function modifyAppApi(appId: number, requirement: string, handlers: GenerateHandlers) {
   return streamGenerate(`/app/${appId}/modify`, { requirement, confirmOverwrite: true }, handlers)
+}
+
+/* ========== 本期平台化应用（/app/manage + /app/chat） ========== */
+
+/** 创建平台化应用（输入 initPrompt 即入库，返回 appId 后跳对话页） */
+export function createPlatformAppApi(payload: CreateAppPayload) {
+  return http.post<PlatformApp>('/app/manage/create', payload)
+}
+
+/** 我的应用列表（平台化） */
+export function listMineApi(appName: string | undefined, pageNum = 1, pageSize = 10) {
+  return http.get<PageResult<PlatformApp>>('/app/manage/list', {
+    params: { appName, pageNum, pageSize },
+  })
+}
+
+/** 精选应用列表 */
+export function listFeaturedApi(appName: string | undefined, pageNum = 1, pageSize = 10) {
+  return http.get<PageResult<PlatformApp>>('/app/manage/featured', {
+    params: { appName, pageNum, pageSize },
+  })
+}
+
+/** 平台化应用详情 */
+export function getPlatformAppApi(appId: number) {
+  return http.get<PlatformApp>(`/app/manage/detail/${appId}`)
+}
+
+/** 平台化应用预览（内联 HTML） */
+export function getPlatformPreviewApi(appId: number) {
+  return http.get<{ html: string }>(`/app/manage/${appId}/preview`)
+}
+
+/** 平台化应用源码 */
+export function getPlatformSourceApi(appId: number) {
+  return http.get<AppFile[]>(`/app/manage/${appId}/source`)
+}
+
+/** 对话历史 */
+export function getMessagesApi(appId: number) {
+  return http.get<ChatMessage[]>(`/app/chat/${appId}/messages`)
+}
+
+/**
+ * 统一对话生成（SSE 流式，首次/继续合一）。
+ * 前端只传 appId + message，不判断首次/继续。
+ */
+export function chatToGenCodeApi(appId: number, message: string, handlers: GenerateHandlers) {
+  return streamGenerate('/app/chat/gen-code', { appId, message }, handlers)
 }
