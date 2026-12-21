@@ -10,3 +10,20 @@ spring:
 
 jwt:
   secret: 这里填一个随机长字符串（建议 32 字节以上，如 openssl rand -hex 32）
+
+# ============================================================
+# AI 大模型（DeepSeek）密钥配置
+# 二选一：
+#   1) 推荐：设置环境变量 DEEPSEEK_API_KEY（优先级最高，无需改文件）
+#      Windows PowerShell: $env:DEEPSEEK_API_KEY="sk-你的密钥"
+#      Linux/macOS:        export DEEPSEEK_API_KEY="sk-你的密钥"
+#   2) 或直接在本文件覆盖 ai.api-key（本文件已被 .gitignore 忽略）
+# 若 deepseek-chat 报"模型不存在"，把 ai.model 改成 deepseek-flash
+# ============================================================
+ai:
+  api-key: 这里填 DeepSeek 的 API Key（sk- 开头）
+  model: deepseek-chat
+  # 以下为可选覆盖项，默认值已适配 DeepSeek（写在 application.yml），一般无需修改：
+  # max-tokens: 32768             # 输出上限，文档范围 1 ~ 393216
+  # response-format: json_schema  # json_schema（严格 Schema）或 json_object；报错可回退 json_object
+  # timeout-seconds: 300

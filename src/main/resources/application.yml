@@ -27,6 +27,24 @@ app:
   upload:
     dir: ./uploads
 
+# AI 大模型配置（DeepSeek，OpenAI 兼容协议）
+# 密钥必须通过环境变量 DEEPSEEK_API_KEY 注入，切勿提交明文/写死在配置里
+ai:
+  api-key: ${DEEPSEEK_API_KEY:}
+  # 模型名：默认按用户指定 deepseek-chat；若报"模型不存在"，改填 deepseek-flash
+  # （DeepSeek 官方 2026-07 起主推 deepseek-flash / deepseek-v4-pro，旧 deepseek-chat 可能已下线）
+  model: ${AI_MODEL:deepseek-chat}
+  base-url: ${AI_BASE_URL:https://api.deepseek.com}
+  # 输出长度上限（tokens）。DeepSeek 非思考模式默认仅 8K，长 HTML/JSON 易被中途截断；
+  # 这里设为 32768，远低于文档上限 393216（384K）。启动时会校验范围（1 ~ 393216）。
+  max-tokens: 32768
+  # 结构化输出模式：json_schema（默认，严格 Schema + 字段描述，约束最强）/ json_object（仅保证合法 JSON）
+  # DeepSeek 官方文档目前只明确承诺 json_object；实测当前网关接受 json_schema，若换模型报错可改回 json_object
+  response-format: ${AI_RESPONSE_FORMAT:json_schema}
+  # 单次生成超时（秒）。max_tokens 提高后输出可能更长，相应放宽；SSE 连接超时按重试次数自动计算
+  timeout-seconds: 300
+  retry: 2
+
 # MyBatis-Plus：数据库列名为驼峰（userAccount 等），关闭下划线转驼峰
 mybatis-plus:
   configuration:

@@ -1,0 +1,95 @@
+package com.cg.cgaicodemother.config;
+
+import com.cg.cgaicodemother.ai.dto.GeneratedCodeSchema;
+import dev.langchain4j.model.chat.request.ResponseFormat;
+import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.time.Duration;
+import java.util.Map;
+
+/**
+ * AI 大模型配置：手动构建 DeepSeek 流式模型（OpenAI 兼容协议）。
+ *
+ * <p>采用手动 @Bean 而非纯 starter 属性配置，是为了精确控制结构化输出（JSON Schema / JSON Mode）、
+ * 输出长度上限与关闭思考模式——这些对"生成结果可被程序可靠解析"至关重要（见方案 05 第二、六章）。
+ *
+ * <p>DeepSeek 关键事实（2026-12 核实）：
+ * <ul>
+ *     <li>官方文档仅承诺 JSON Mode（response_format=json_object）；实测当前网关同样接受
+ *         json_schema（strict）并返回合法 JSON，故默认使用 json_schema，可通过
+ *         {@code ai.response-format=json_object} 一键回退。</li>
+ *     <li>思考模式默认开启，其 reasoning_content 会干扰 JSON 解析，必须显式关闭。</li>
+ *     <li>max_tokens 非思考模式默认仅 8K，长 HTML 易被截断；文档取值范围 1 ~ 393216（384K），
+ *         这里默认设为 32768，且启动时校验不得超过模型上限。</li>
+ *     <li>json_object 模式下若输出无法识别为 JSON，content 会变空，需由上层校验层当失败重试。</li>
+ * </ul>
+ */
+@Configuration
+public class AiConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(AiConfig.class);
+
+    /** DeepSeek 文档给定的 max_tokens 上限（384K） */
+    private static final int DEEPSEEK_MAX_OUTPUT_TOKENS = 384 * 1024;
+
+    @Value("${ai.api-key:}")
+    private String apiKey;
+
+    @Value("${ai.model:deepseek-chat}")
+    private String modelName;
+
+    @Value("${ai.base-url:https://api.deepseek.com}")
+    private String baseUrl;
+
+    @Value("${ai.max-tokens:32768}")
+    private Integer maxTokens;
+
+    @Value("${ai.timeout-seconds:300}")
+    private Long timeoutSeconds;
+
+    /** 结构化输出模式：json_schema（默认，严格 Schema）/ json_object（仅保证合法 JSON） */
+    @Value("${ai.response-format:json_schema}")
+    private String responseFormat;
+
+    /**
+     * DeepSeek 流式对话模型 bean。
+     *
+     * <p>bean 名固定为 "streamingChatModel"，供 {@code @AiService(streamingChatModel="streamingChatModel")}
+     * 显式绑定，避免与 starter 自动配置的模型混淆。
+     */
+    @Bean("streamingChatModel")
+    public OpenAiStreamingChatModel streamingChatModel() {
+        // max_tokens 防御性校验：防止配置超过模型上限导致请求 400，或过小导致 JSON 被截断
+        if (maxTokens == null || maxTokens < 1 || maxTokens > DEEPSEEK_MAX_OUTPUT_TOKENS) {
+            throw new IllegalArgumentException("ai.max-tokens 必须在 1 ~ " + DEEPSEEK_MAX_OUTPUT_TOKENS
+                    + " 之间（DeepSeek 文档上限 384K），当前值：" + maxTokens);
+        }
+
+        boolean useJsonSchema = !"json_object".equalsIgnoreCase(responseFormat);
+        ResponseFormat format = useJsonSchema ? GeneratedCodeSchema.responseFormat() : ResponseFormat.JSON;
+        log.info("AI 模型初始化：model={}，maxTokens={}，responseFormat={}，timeout={}s",
+                modelName, maxTokens, useJsonSchema ? "json_schema(strict)" : "json_object", timeoutSeconds);
+
+        return OpenAiStreamingChatModel.builder()
+                .apiKey(apiKey)
+                .baseUrl(baseUrl)
+                .modelName(modelName)
+                .temperature(0.2)
+                .maxTokens(maxTokens)
+                .timeout(Duration.ofSeconds(timeoutSeconds))
+                // 结构化输出：json_schema（带完整字段描述与 enum 约束，strict）或回退 json_object
+                .responseFormat(format)
+                .strictJsonSchema(useJsonSchema)
+                // 关闭思考模式：reasoning token 会混入响应、破坏 JSON 结构
+                // DeepSeek OpenAI 格式用 thinking={"type":"disabled"}（经 customParameters 传）
+                .customParameters(Map.of("thinking", Map.of("type", "disabled")))
+                .logRequests(false)
+                .logResponses(false)
+                .build();
+    }
+}

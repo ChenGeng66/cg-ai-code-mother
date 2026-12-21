@@ -1,0 +1,159 @@
+package com.cg.cgaicodemother.service.ai;
+
+import com.cg.cgaicodemother.ai.AppGenerator;
+import com.cg.cgaicodemother.ai.dto.GeneratedCode;
+import com.cg.cgaicodemother.enums.AppGenerationTypeEnum;
+import com.cg.cgaicodemother.exception.BusinessException;
+import com.cg.cgaicodemother.exception.ErrorCode;
+import dev.langchain4j.model.output.FinishReason;
+import dev.langchain4j.service.TokenStream;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+/**
+ * AI 生成编排服务（方案 05 第四、六章）：流式生成 + 逐字推送 + 校验 + 失败重试。
+ *
+ * <p>核心链路：
+ * <pre>
+ *   for attempt in 0..2:
+ *       TokenStream 流式生成（JSON Mode）
+ *       每个 token → StreamCodeExtractor 提取真实代码 → SSE code 事件逐字推送
+ *       完整文本 → CodeValidator 校验
+ *       成功 → 返回；失败 → SSE status(RETRY) 通知前端清空 → 重试
+ *   重试耗尽 → 抛 50011
+ * </pre>
+ */
+@Service
+public class AiGenerationService {
+
+    private final AppGenerator appGenerator;
+    private final CodeValidator codeValidator;
+    private final int maxRetry;
+    private final long timeoutSeconds;
+
+    public AiGenerationService(AppGenerator appGenerator,
+                               CodeValidator codeValidator,
+                               @Value("${ai.retry:2}") int maxRetry,
+                               @Value("${ai.timeout-seconds:300}") long timeoutSeconds) {
+        this.appGenerator = appGenerator;
+        this.codeValidator = codeValidator;
+        this.maxRetry = maxRetry;
+        this.timeoutSeconds = timeoutSeconds;
+    }
+
+    /**
+     * 创建应用：按模式选对应提示词流式生成并校验。
+     *
+     * @param requirement 用户需求
+     * @param type        生成类型枚举（决定提示词与文件约束）
+     * @param emitter     SSE 通道
+     * @return 校验通过的生成结果
+     */
+    public GeneratedCode generate(String requirement, AppGenerationTypeEnum type, SseEmitter emitter) {
+        return runWithRetry(
+                hint -> {
+                    String prompt = hint == null ? requirement : withRetryHint(requirement, hint);
+                    return type.isMulti()
+                            ? appGenerator.generateMulti(prompt)
+                            : appGenerator.generateSingle(prompt);
+                },
+                type,
+                emitter
+        );
+    }
+
+    /**
+     * 修改应用：基于当前代码 + 修改需求，沿用应用原模式流式重生成。
+     *
+     * @param currentCode 当前代码 JSON
+     * @param requirement 修改需求
+     * @param type        应用当前生成类型（决定提示词与文件约束）
+     * @param emitter     SSE 通道
+     * @return 校验通过的生成结果
+     */
+    public GeneratedCode modify(String currentCode, String requirement, AppGenerationTypeEnum type, SseEmitter emitter) {
+        return runWithRetry(
+                hint -> {
+                    String prompt = hint == null ? requirement : withRetryHint(requirement, hint);
+                    return type.isMulti()
+                            ? appGenerator.modifyMulti(currentCode, prompt)
+                            : appGenerator.modifySingle(currentCode, prompt);
+                },
+                type,
+                emitter
+        );
+    }
+
+    /** 带重试的生成主循环 */
+    private GeneratedCode runWithRetry(java.util.function.Function<String, TokenStream> streamSupplier,
+                                       AppGenerationTypeEnum type, SseEmitter emitter) {
+        String lastReason = "上一轮输出格式不合法";
+        for (int attempt = 0; attempt <= maxRetry; attempt++) {
+            if (attempt > 0) {
+                SseHelper.sendStatus(emitter, "RETRY", "生成结果校验未通过，正在重新生成（第 " + attempt + " 次重试）");
+            }
+            StreamResult result = streamOnce(streamSupplier.apply(attempt == 0 ? null : lastReason), emitter);
+            if (result.error != null) {
+                lastReason = "AI 调用失败: " + result.error.getMessage();
+                continue;
+            }
+            CodeValidator.ValidationResult validation = codeValidator.validate(result.fullText, result.finishReason, type);
+            if (validation.ok()) {
+                return validation.code();
+            }
+            lastReason = validation.reason();
+        }
+        throw new BusinessException(ErrorCode.AI_FORMAT_ERROR, "生成结果格式不合法（" + lastReason + "）");
+    }
+
+    /** 单次流式调用：收集完整文本 + 逐字推送 */
+    private StreamResult streamOnce(TokenStream stream, SseEmitter emitter) {
+        StringBuilder fullText = new StringBuilder();
+        StreamCodeExtractor extractor = new StreamCodeExtractor();
+        CompletableFuture<FinishReason> finished = new CompletableFuture<>();
+        CompletableFuture<Throwable> failed = new CompletableFuture<>();
+
+        stream
+                .onPartialResponse(token -> {
+                    fullText.append(token);
+                    for (StreamCodeExtractor.CodeDelta delta : extractor.feed(token)) {
+                        if (delta.path() != null) {
+                            SseHelper.sendCode(emitter, delta.path(), delta.text());
+                        }
+                    }
+                })
+                .onCompleteResponse(response -> {
+                    // 以完整响应文本为准（onPartialResponse 拼接可能因缓冲差异略有出入）
+                    String text = response.aiMessage().text();
+                    if (text != null && !text.isEmpty()) {
+                        fullText.setLength(0);
+                        fullText.append(text);
+                    }
+                    finished.complete(response.finishReason());
+                })
+                .onError(failed::complete);
+        stream.start();
+
+        try {
+            FinishReason finishReason = finished.get(timeoutSeconds, TimeUnit.SECONDS);
+            return new StreamResult(fullText.toString(), finishReason, null);
+        } catch (TimeoutException e) {
+            return new StreamResult(null, null, new IllegalStateException("AI 生成超时"));
+        } catch (Exception e) {
+            return new StreamResult(null, null, e);
+        }
+    }
+
+    /** 把失败原因回灌到提示词，提升重试成功率 */
+    private String withRetryHint(String requirement, String reason) {
+        return requirement + "\n\n（重要提示：请严格只输出符合约定结构的 JSON，不要输出任何解释文字或 Markdown 代码块。原因：" + reason + "）";
+    }
+
+    private record StreamResult(String fullText, FinishReason finishReason, Throwable error) {
+    }
+}
