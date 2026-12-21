@@ -32,6 +32,8 @@
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- LangChain4j（Boot4 专用 starter，beta 阶段锁版本） -->
+        <langchain4j.version>1.23.0-beta33</langchain4j.version>
     </properties>
     <dependencies>
         <dependency>
@@ -76,6 +78,18 @@
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-jsqlparser</artifactId>
             <version>3.5.19</version>
+        </dependency>
+
+        <!-- LangChain4j（Boot4 专用，声明式 @AiService + 流式模型） -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-open-ai-spring-boot4-starter</artifactId>
+            <version>${langchain4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-spring-boot4-starter</artifactId>
+            <version>${langchain4j.version}</version>
         </dependency>
 
         <dependency>

@@ -18,8 +18,8 @@ const userStore = useUserStore()
 const menuItems = computed<MenuItemConfig[]>(() => {
   const items: MenuItemConfig[] = [
     { key: 'home', label: '首页', path: '/' },
-    { key: 'generate', label: '代码生成', path: '/generate' },
-    { key: 'history', label: '历史记录', path: '/history' },
+    { key: 'appGenerate', label: '新建应用', path: '/app/generate' },
+    { key: 'appList', label: '我的应用', path: '/app/list' },
     { key: 'about', label: '关于', path: '/about' },
   ]
   if (userStore.isAdmin) {
@@ -33,7 +33,11 @@ const menuAntItems = computed(() =>
 )
 
 const selectedKeys = computed<string[]>(() => {
-  const current = menuItems.value.find((item) => item.path === route.path)
+  // 详情页 /app/:id 归入"我的应用"，用最长前缀匹配
+  const current = menuItems.value
+    .filter((item) => item.path !== '/' && route.path.startsWith(item.path))
+    .sort((a, b) => b.path.length - a.path.length)[0]
+    || menuItems.value.find((item) => item.path === route.path)
   return current ? [current.key] : []
 })
 

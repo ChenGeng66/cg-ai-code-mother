@@ -22,14 +22,26 @@ const router = createRouter({
     {
       path: '/generate',
       name: 'generate',
-      component: () => import('@/views/PlaceholderView.vue'),
-      meta: { title: '代码生成' },
+      component: () => import('@/views/GenerateView.vue'),
+      meta: { title: '代码生成', requiresAuth: true },
     },
     {
-      path: '/history',
-      name: 'history',
-      component: () => import('@/views/PlaceholderView.vue'),
-      meta: { title: '历史记录' },
+      path: '/app/generate',
+      name: 'appGenerate',
+      component: () => import('@/views/GenerateView.vue'),
+      meta: { title: '新建应用', requiresAuth: true },
+    },
+    {
+      path: '/app/list',
+      name: 'appList',
+      component: () => import('@/views/AppListView.vue'),
+      meta: { title: '我的应用', requiresAuth: true },
+    },
+    {
+      path: '/app/:id',
+      name: 'appDetail',
+      component: () => import('@/views/AppDetailView.vue'),
+      meta: { title: '应用详情', requiresAuth: true },
     },
     {
       path: '/about',

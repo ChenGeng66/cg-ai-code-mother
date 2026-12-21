@@ -45,6 +45,8 @@ services:
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      # AI 应用生成：DeepSeek 密钥通过 .env 注入（未配置时为空，生成接口会报 AI 调用失败）
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       APP_UPLOAD_DIR: /app/uploads
       TZ: Asia/Shanghai
     volumes:
