@@ -31,10 +31,14 @@ public enum ErrorCode {
     CONFLICT_ERROR(40900, "请求冲突"),
     /** 账号已存在（对齐 HTTP 409，业务细分） */
     ACCOUNT_EXIST(40901, "账号已存在"),
+    /** 部署进行中，重复发起被拒绝（对齐 HTTP 409，业务细分） */
+    DEPLOY_IN_PROGRESS(40902, "部署正在进行中，请稍后再试"),
     /** 请求过于频繁 / 限流（对齐 HTTP 429） */
     TOO_MANY_REQUESTS_ERROR(42900, "请求过于频繁，请稍后再试"),
     /** AI 应用需求错误：需求为空/超长、修改未确认覆盖（对齐 HTTP 400，业务细分） */
     APP_REQUIREMENT_ERROR(40010, "需求内容为空或过长，或未确认覆盖"),
+    /** 应用未生成代码，不能部署（对齐 HTTP 400，业务细分） */
+    DEPLOY_NOT_READY(40011, "应用未生成代码，不能部署"),
 
     /* ========== 5xx 服务端错误 ========== */
     /** 系统内部异常（对齐 HTTP 500） */
@@ -47,6 +51,8 @@ public enum ErrorCode {
     AI_FORMAT_ERROR(50011, "生成结果格式不合法，请重试"),
     /** 代码落盘失败（对齐 HTTP 500，业务细分） */
     CODE_STORAGE_ERROR(50012, "代码保存失败"),
+    /** 部署 / 下线失败（对齐 HTTP 500，业务细分） */
+    DEPLOY_ERROR(50013, "部署失败，请稍后重试"),
     /** 第三方服务调用失败（对齐 HTTP 502，业务细分） */
     THIRD_PARTY_ERROR(50200, "第三方服务调用失败");
 

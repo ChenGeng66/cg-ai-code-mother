@@ -18,4 +18,13 @@ public interface AppMapper extends BaseMapper<App> {
      */
     @Update("UPDATE app SET isDelete = 1, deployKey = NULL WHERE id = #{id} AND isDelete = 0")
     int logicDeleteById(@Param("id") Long id);
+
+    /**
+     * 原子占用部署状态：仅非 DEPLOYING 且未删除的应用可进入 DEPLOYING（防并发重复发起部署）
+     *
+     * @param id 应用 id
+     * @return 受影响行数（0 表示已在部署中或应用不可用）
+     */
+    @Update("UPDATE app SET deployStatus = 'DEPLOYING' WHERE id = #{id} AND deployStatus <> 'DEPLOYING' AND isDelete = 0")
+    int markDeploying(@Param("id") Long id);
 }

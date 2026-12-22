@@ -17,8 +17,14 @@ public class AppInfoVO implements Serializable {
     private String cover;
     private String initPrompt;
     private String codeGenType;
+    /** 是否已生成过代码：0-否 / 1-是 */
+    private Integer generated;
     private String deployKey;
     private LocalDateTime deployedTime;
+    /** 部署状态：NOT_DEPLOYED / DEPLOYING / DEPLOYED / FAILED */
+    private String deployStatus;
+    /** 部署访问链接（仅 DEPLOYED 时由 deploy.public-base-url + deployKey 运行时拼出，不入库） */
+    private String deployUrl;
     private Integer priority;
     private Long userId;
     private LocalDateTime editTime;
@@ -37,8 +43,10 @@ public class AppInfoVO implements Serializable {
         vo.setCover(app.getCover());
         vo.setInitPrompt(app.getInitPrompt());
         vo.setCodeGenType(app.getCodeGenType());
+        vo.setGenerated(app.getGenerated());
         vo.setDeployKey(app.getDeployKey());
         vo.setDeployedTime(app.getDeployedTime());
+        vo.setDeployStatus(app.getDeployStatus());
         vo.setPriority(app.getPriority());
         vo.setUserId(app.getUserId());
         vo.setEditTime(app.getEditTime());

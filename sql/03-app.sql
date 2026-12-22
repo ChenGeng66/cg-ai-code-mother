@@ -19,6 +19,7 @@ CREATE TABLE app
     `generated`  TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '是否已生成过代码：0-否 1-是',
     deployKey    VARCHAR(64)           DEFAULT NULL COMMENT '部署标识（6 位英文数字，唯一）',
     deployedTime DATETIME              DEFAULT NULL COMMENT '部署时间',
+    deployStatus VARCHAR(16)  NOT NULL DEFAULT 'NOT_DEPLOYED' COMMENT '部署状态：NOT_DEPLOYED/DEPLOYING/DEPLOYED/FAILED',
     priority     INT          NOT NULL DEFAULT 0 COMMENT '优先级（>0 视为精选，越大越靠前）',
     userId       BIGINT       NOT NULL COMMENT '创建用户 id',
     editTime     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '编辑时间',

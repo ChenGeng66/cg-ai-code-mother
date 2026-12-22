@@ -7,6 +7,7 @@ import type {
   AppInfo,
   ChatMessage,
   CreateAppPayload,
+  DeployVO,
   GenerateMode,
   PlatformApp,
   SseCode,
@@ -176,4 +177,21 @@ export function getMessagesApi(appId: number) {
  */
 export function chatToGenCodeApi(appId: number, message: string, handlers: GenerateHandlers) {
   return streamGenerate('/app/chat/gen-code', { appId, message }, handlers)
+}
+
+/* ========== 应用部署（/app/deploy） ========== */
+
+/** 部署 / 重新部署（异步，返回 DEPLOYING，需轮询 getDeployStatusApi 直到完成） */
+export function deployAppApi(appId: number) {
+  return http.post<DeployVO>(`/app/deploy/${appId}/deploy`)
+}
+
+/** 取消部署（下线）：链接失效、状态回未部署 */
+export function offlineAppApi(appId: number) {
+  return http.post<DeployVO>(`/app/deploy/${appId}/offline`)
+}
+
+/** 查询部署状态 + 访问链接 */
+export function getDeployStatusApi(appId: number) {
+  return http.get<DeployVO>(`/app/deploy/${appId}/status`)
 }

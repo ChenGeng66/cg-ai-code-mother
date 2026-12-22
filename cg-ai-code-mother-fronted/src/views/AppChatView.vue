@@ -1,14 +1,24 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, nextTick } from 'vue'
+import { computed, onMounted, onUnmounted, ref, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { message } from 'ant-design-vue'
+import { message, Modal } from 'ant-design-vue'
 import {
   chatToGenCodeApi,
+  deployAppApi,
+  getDeployStatusApi,
   getMessagesApi,
   getPlatformAppApi,
   getPlatformPreviewApi,
+  offlineAppApi,
 } from '@/api/app'
-import type { ChatMessage, PlatformApp, SseCode, SseStatus } from '@/types/app'
+import type {
+  ChatMessage,
+  DeployStatus,
+  DeployVO,
+  PlatformApp,
+  SseCode,
+  SseStatus,
+} from '@/types/app'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,6 +38,48 @@ const activeFile = ref('index.html')
 const fileNames = computed(() => Object.keys(genFiles.value))
 const previewHtml = ref('')
 const showCode = ref(false)
+
+/* ========== 部署状态（/app/deploy） ========== */
+const deployStatus = ref<DeployStatus>('NOT_DEPLOYED')
+const deployUrl = ref('')
+const deployedTime = ref<string | null>(null)
+const deploying = ref(false)
+let pollTimer: number | null = null
+let pollCount = 0
+
+const deployStatusText = computed(() => {
+  switch (deployStatus.value) {
+    case 'DEPLOYING':
+      return '部署中'
+    case 'DEPLOYED':
+      return '已部署'
+    case 'FAILED':
+      return '部署失败'
+    default:
+      return '未部署'
+  }
+})
+const deployStatusColor = computed(() => {
+  switch (deployStatus.value) {
+    case 'DEPLOYING':
+      return 'processing'
+    case 'DEPLOYED':
+      return 'success'
+    case 'FAILED':
+      return 'error'
+    default:
+      return 'default'
+  }
+})
+const deployActionText = computed(() => {
+  if (deployStatus.value === 'DEPLOYED') return '重新部署'
+  if (deployStatus.value === 'FAILED') return '重试部署'
+  return '部署'
+})
+/** 已生成代码且不在部署中 / 生成中才可发起部署 */
+const canDeploy = computed(
+  () => app.value?.generated === 1 && deployStatus.value !== 'DEPLOYING' && !generating.value,
+)
 
 const stageMap: Record<string, string> = {
   GENERATING: 'AI 正在生成代码...',
@@ -56,9 +108,15 @@ onMounted(async () => {
         // 尚未生成过代码，预览为空属正常
       }
     }
+    // 拉一次部署状态（上次若停在 DEPLOYING 会自动续上轮询）
+    await loadDeploy()
   } catch (e) {
     message.error(e instanceof Error ? e.message : '加载应用失败')
   }
+})
+
+onUnmounted(() => {
+  stopPolling()
 })
 
 async function send() {
@@ -118,7 +176,17 @@ async function send() {
       } catch {
         // 预览获取失败不影响生成成功
       }
-      message.success(result.summary ? `生成完成：${result.summary}` : '生成完成')
+      // 刷新应用详情：generated 置 1 后部署按钮才可用
+      try {
+        app.value = await getPlatformAppApi(appId)
+      } catch {
+        /* 忽略 */
+      }
+      if (deployStatus.value === 'DEPLOYED') {
+        message.success('生成完成：代码已更新，重新部署后线上才会生效')
+      } else {
+        message.success(result.summary ? `生成完成：${result.summary}` : '生成完成')
+      }
     },
     onError: (err) => {
       errorText.value = `生成失败（${err.code}）：${err.message}`
@@ -140,6 +208,105 @@ function scrollCodeToEnd() {
 function goBack() {
   router.push('/app/list')
 }
+
+/* ========== 部署交互 ========== */
+
+function applyDeploy(vo: DeployVO) {
+  deployStatus.value = vo.deployStatus || 'NOT_DEPLOYED'
+  deployUrl.value = vo.deployUrl || ''
+  deployedTime.value = vo.deployedTime || null
+}
+
+async function loadDeploy() {
+  try {
+    applyDeploy(await getDeployStatusApi(appId))
+  } catch {
+    // 状态拉取失败不影响页面其它区域
+    return
+  }
+  if (deployStatus.value === 'DEPLOYING') {
+    deploying.value = true
+    startPolling()
+  }
+}
+
+function stopPolling() {
+  if (pollTimer !== null) {
+    window.clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+/** 轮询部署状态：1.5s 一次，直到 DEPLOYED / FAILED，最多 40 次（约 60s） */
+function startPolling() {
+  stopPolling()
+  pollCount = 0
+  pollTimer = window.setInterval(async () => {
+    pollCount += 1
+    try {
+      const vo = await getDeployStatusApi(appId)
+      applyDeploy(vo)
+      if (vo.deployStatus === 'DEPLOYED') {
+        stopPolling()
+        deploying.value = false
+        message.success('部署成功，线上链接已可用')
+        return
+      }
+      if (vo.deployStatus === 'FAILED') {
+        stopPolling()
+        deploying.value = false
+        message.error('部署失败，可点击「重试部署」再试一次')
+        return
+      }
+    } catch {
+      // 单次轮询失败继续下一次
+    }
+    if (pollCount >= 40) {
+      stopPolling()
+      deploying.value = false
+      message.warning('部署仍在进行中，请稍后刷新查看状态')
+    }
+  }, 1500)
+}
+
+async function handleDeploy() {
+  if (!canDeploy.value || deploying.value) return
+  deploying.value = true
+  try {
+    const vo = await deployAppApi(appId)
+    applyDeploy(vo)
+    if (vo.deployStatus === 'DEPLOYING') {
+      message.info('正在部署，请稍候...')
+      startPolling()
+    } else {
+      deploying.value = false
+      if (vo.deployStatus === 'DEPLOYED') message.success('部署成功')
+    }
+  } catch {
+    // 错误提示已由请求拦截器统一弹出（40011 未生成 / 40902 部署中）
+    deploying.value = false
+  }
+}
+
+function handleOffline() {
+  Modal.confirm({
+    title: '确认取消部署',
+    content: '下线后访问链接立即失效，应用回到未部署状态。确认继续？',
+    okText: '下线',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      try {
+        applyDeploy(await offlineAppApi(appId))
+        stopPolling()
+        deploying.value = false
+        message.success('已下线，访问链接已失效')
+      } catch {
+        // 错误提示已由请求拦截器统一弹出
+      }
+    },
+  })
+}
 </script>
 
 <template>
@@ -154,6 +321,48 @@ function goBack() {
           </a-tag>
         </div>
       </template>
+
+      <template #extra>
+        <a-space>
+          <a-tag :color="deployStatusColor">{{ deployStatusText }}</a-tag>
+          <a-button
+            v-if="deployStatus === 'DEPLOYED' || deployStatus === 'DEPLOYING'"
+            danger
+            :disabled="deployStatus === 'DEPLOYING'"
+            @click="handleOffline"
+          >
+            下线
+          </a-button>
+          <a-tooltip :title="app?.generated === 1 ? undefined : '请先生成代码再部署'">
+            <span>
+              <a-button
+                type="primary"
+                :loading="deploying"
+                :disabled="!canDeploy"
+                @click="handleDeploy"
+              >
+                {{ deploying ? '部署中...' : deployActionText }}
+              </a-button>
+            </span>
+          </a-tooltip>
+        </a-space>
+      </template>
+
+      <!-- 部署信息条 -->
+      <div v-if="deployStatus === 'DEPLOYED' && deployUrl" class="deploy-bar">
+        <a-tag color="success">已部署</a-tag>
+        <span class="deploy-label">线上地址：</span>
+        <a :href="deployUrl" target="_blank" rel="noopener noreferrer" class="deploy-link">
+          {{ deployUrl }}
+        </a>
+      </div>
+      <a-alert
+        v-else-if="deployStatus === 'FAILED'"
+        type="error"
+        show-icon
+        class="deploy-alert"
+        message="部署失败：可点击「重试部署」重新发布"
+      />
 
       <div class="chat-body">
         <!-- 左：对话区 -->
@@ -232,6 +441,27 @@ function goBack() {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+.deploy-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: #f6ffed;
+  border: 1px solid #b7eb8f;
+  border-radius: 6px;
+}
+.deploy-label {
+  color: rgba(0, 0, 0, 0.65);
+  font-size: 13px;
+}
+.deploy-link {
+  word-break: break-all;
+}
+.deploy-alert {
+  margin-bottom: 12px;
 }
 .chat-body {
   display: grid;

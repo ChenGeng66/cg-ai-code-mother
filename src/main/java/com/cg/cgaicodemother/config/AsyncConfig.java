@@ -28,4 +28,22 @@ public class AsyncConfig {
         executor.initialize();
         return executor;
     }
+
+    /**
+     * 部署任务线程池（方案 10 第 5.2 节）：部署是短时文件复制，与 AI 长连接生成互不占用。
+     * core 2 / max 4 / queue 32，避免部署任务挤占 SSE 生成线程。
+     */
+    @Bean("deployExecutor")
+    public Executor deployExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(32);
+        executor.setThreadNamePrefix("app-deploy-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
 }

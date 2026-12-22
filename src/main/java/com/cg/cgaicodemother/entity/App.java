@@ -49,6 +49,9 @@ public class App implements Serializable {
     /** 部署时间 */
     private LocalDateTime deployedTime;
 
+    /** 部署状态：NOT_DEPLOYED / DEPLOYING / DEPLOYED / FAILED（枚举 DeployStatusEnum） */
+    private String deployStatus;
+
     /** 优先级（>0 视为精选，越大越靠前） */
     private Integer priority;
 

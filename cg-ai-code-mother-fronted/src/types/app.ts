@@ -44,6 +44,17 @@ export interface SseError {
 
 /* ========== 本期平台化应用（/app/manage + /app/chat） ========== */
 
+/** 部署状态（对应后端 DeployStatusEnum） */
+export type DeployStatus = 'NOT_DEPLOYED' | 'DEPLOYING' | 'DEPLOYED' | 'FAILED'
+
+/** 部署状态与访问链接（对应后端 DeployVO） */
+export interface DeployVO {
+  deployStatus: DeployStatus
+  /** 仅 DEPLOYED 时有值：deploy.public-base-url + / + deployKey + / */
+  deployUrl?: string | null
+  deployedTime?: string | null
+}
+
 /** 平台化应用信息（对应后端 AppInfoVO） */
 export interface PlatformApp {
   id: number
@@ -51,8 +62,12 @@ export interface PlatformApp {
   cover?: string | null
   initPrompt?: string | null
   codeGenType: GenerateMode
+  /** 是否已生成过代码：0-否 / 1-是（未生成不能部署） */
+  generated?: number | null
   deployKey?: string | null
   deployedTime?: string | null
+  deployStatus?: DeployStatus | null
+  deployUrl?: string | null
   priority?: number
   userId?: number
   editTime?: string | null

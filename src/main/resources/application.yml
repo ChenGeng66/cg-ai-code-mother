@@ -27,6 +27,11 @@ app:
   upload:
     dir: ./uploads
 
+# 应用部署（方案 10）：独立 nginx 容器对外托管 deploy/ 目录，与主站不同源
+# 访问链接 = public-base-url + / + deployKey + /（运行时拼出，不入库，换域名只改这里）
+deploy:
+  public-base-url: ${DEPLOY_PUBLIC_BASE_URL:http://localhost:8090}
+
 # AI 大模型配置（DeepSeek，OpenAI 兼容协议）
 # 密钥必须通过环境变量 DEEPSEEK_API_KEY 注入，切勿提交明文/写死在配置里
 ai:

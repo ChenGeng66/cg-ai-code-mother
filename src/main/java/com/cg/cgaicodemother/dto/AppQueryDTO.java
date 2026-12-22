@@ -33,6 +33,9 @@ public class AppQueryDTO implements Serializable {
     /** 部署标识 */
     private String deployKey;
 
+    /** 部署状态：NOT_DEPLOYED / DEPLOYING / DEPLOYED / FAILED */
+    private String deployStatus;
+
     /** 优先级 */
     private Integer priority;
 

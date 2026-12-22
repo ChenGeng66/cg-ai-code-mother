@@ -13,15 +13,18 @@ import com.cg.cgaicodemother.dto.AppQueryDTO;
 import com.cg.cgaicodemother.dto.AppUpdateDTO;
 import com.cg.cgaicodemother.entity.App;
 import com.cg.cgaicodemother.enums.AppGenerationTypeEnum;
+import com.cg.cgaicodemother.enums.DeployStatusEnum;
 import com.cg.cgaicodemother.exception.BusinessException;
 import com.cg.cgaicodemother.exception.ErrorCode;
 import com.cg.cgaicodemother.exception.ThrowUtils;
 import com.cg.cgaicodemother.mapper.AppMapper;
 import com.cg.cgaicodemother.service.ai.AppCodeStorage;
+import com.cg.cgaicodemother.service.ai.AppDeployStorage;
 import com.cg.cgaicodemother.vo.AppFileVO;
 import com.cg.cgaicodemother.vo.AppInfoVO;
 import com.cg.cgaicodemother.vo.PreviewVO;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -54,13 +57,19 @@ public class AppManageService {
     private final AppMapper appMapper;
     private final AppCodeStorage appCodeStorage;
     private final ChatMessageService chatMessageService;
+    private final AppDeployStorage appDeployStorage;
+    private final String deployPublicBaseUrl;
 
     public AppManageService(AppMapper appMapper,
                             AppCodeStorage appCodeStorage,
-                            ChatMessageService chatMessageService) {
+                            ChatMessageService chatMessageService,
+                            AppDeployStorage appDeployStorage,
+                            @Value("${deploy.public-base-url:http://localhost:8090}") String deployPublicBaseUrl) {
         this.appMapper = appMapper;
         this.appCodeStorage = appCodeStorage;
         this.chatMessageService = chatMessageService;
+        this.appDeployStorage = appDeployStorage;
+        this.deployPublicBaseUrl = deployPublicBaseUrl;
     }
 
     // ==================== 用户端 ====================
@@ -85,11 +94,12 @@ public class AppManageService {
         app.setInitPrompt(prompt);
         app.setCodeGenType(codeGenType);
         app.setGenerated(0);
+        app.setDeployStatus(DeployStatusEnum.NOT_DEPLOYED.getCode());
         app.setDeployKey(generateDeployKey());
         app.setPriority(0);
         app.setDeleted(0);
         appMapper.insert(app);
-        return AppInfoVO.from(appMapper.selectById(app.getId()));
+        return toInfoVO(appMapper.selectById(app.getId()));
     }
 
     /**
@@ -119,7 +129,7 @@ public class AppManageService {
      */
     public AppInfoVO detailOwn(Long appId) {
         Long userId = requireLoginUserId();
-        return AppInfoVO.from(getOwnedApp(userId, appId));
+        return toInfoVO(getOwnedApp(userId, appId));
     }
 
     /** 预览：内联 HTML（归属校验后读取，受控接口） */
@@ -198,6 +208,10 @@ public class AppManageService {
             app.setCover(dto.getCover().isEmpty() ? null : dto.getCover());
         }
         if (dto.getPriority() != null) {
+            // 需求第 11 项：设为精选的前提是应用已部署且可访问（取消精选 priority<=0 不校验）
+            ThrowUtils.throwIf(dto.getPriority() > 0
+                            && !DeployStatusEnum.DEPLOYED.getCode().equals(app.getDeployStatus()),
+                    ErrorCode.DEPLOY_NOT_READY, "应用未部署，不能设为精选");
             app.setPriority(dto.getPriority());
         }
         app.setEditTime(LocalDateTime.now());
@@ -219,6 +233,7 @@ public class AppManageService {
         qw.eq(StrUtil.isNotBlank(q.getInitPrompt()), "initPrompt", q.getInitPrompt());
         qw.eq(StrUtil.isNotBlank(q.getCodeGenType()), "codeGenType", q.getCodeGenType());
         qw.eq(StrUtil.isNotBlank(q.getDeployKey()), "deployKey", q.getDeployKey());
+        qw.eq(StrUtil.isNotBlank(q.getDeployStatus()), "deployStatus", q.getDeployStatus());
         qw.eq(q.getPriority() != null, "priority", q.getPriority());
         qw.eq(q.getUserId() != null, "userId", q.getUserId());
         qw.eq(q.getIsDelete() != null, "isDelete", q.getIsDelete());
@@ -232,7 +247,7 @@ public class AppManageService {
      * 管理员查看任意应用详情
      */
     public AppInfoVO adminDetail(Long appId) {
-        return AppInfoVO.from(getAnyApp(appId));
+        return toInfoVO(getAnyApp(appId));
     }
 
     // ==================== 内部方法 ====================
@@ -256,7 +271,7 @@ public class AppManageService {
         return app.getDeleted() != null && app.getDeleted() == 1;
     }
 
-    /** 删除应用后的联动清理：代码目录 + 对话记录；失败静默，不影响逻辑删除成功 */
+    /** 删除应用后的联动清理：代码目录 + 对话记录 + 部署目录；失败静默，不影响逻辑删除成功 */
     private void cleanupAfterDelete(App app) {
         try {
             appCodeStorage.delete(app.getCodeGenType(), app.getId());
@@ -268,6 +283,25 @@ public class AppManageService {
         } catch (Exception e) {
             log.warn("清理应用对话记录失败 appId={}: {}", app.getId(), e.getMessage());
         }
+        try {
+            // 删除即下线：清理部署副本（deployKey 取自删除前的实体；logicDeleteById 已把库里的 deployKey 置空）
+            if (StrUtil.isNotBlank(app.getDeployKey())) {
+                appDeployStorage.removeDeploy(app.getDeployKey());
+            }
+        } catch (Exception e) {
+            log.warn("清理应用部署目录失败 appId={}: {}", app.getId(), e.getMessage());
+        }
+    }
+
+    /** 实体 → VO：补充部署访问链接（仅已部署时由配置 + deployKey 运行时拼出，不入库） */
+    private AppInfoVO toInfoVO(App app) {
+        AppInfoVO vo = AppInfoVO.from(app);
+        if (vo != null && DeployStatusEnum.DEPLOYED.getCode().equals(vo.getDeployStatus())
+                && StrUtil.isNotBlank(vo.getDeployKey())) {
+            String base = StrUtil.removeSuffix(deployPublicBaseUrl, "/");
+            vo.setDeployUrl(base + "/" + vo.getDeployKey() + "/");
+        }
+        return vo;
     }
 
     /** 生成 6 位英文数字 deployKey，查重重试；唯一索引兜底并发 */
@@ -289,7 +323,7 @@ public class AppManageService {
     }
 
     private PageResult<AppInfoVO> toPageResult(Page<App> page) {
-        List<AppInfoVO> records = page.getRecords().stream().map(AppInfoVO::from).toList();
+        List<AppInfoVO> records = page.getRecords().stream().map(this::toInfoVO).toList();
         return new PageResult<>(page.getTotal(), records);
     }
 

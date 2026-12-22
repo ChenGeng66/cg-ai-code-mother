@@ -5,6 +5,7 @@ import com.cg.cgaicodemother.common.PageResult;
 import com.cg.cgaicodemother.common.Result;
 import com.cg.cgaicodemother.dto.AppAdminUpdateDTO;
 import com.cg.cgaicodemother.dto.AppQueryDTO;
+import com.cg.cgaicodemother.service.AppDeployService;
 import com.cg.cgaicodemother.service.AppManageService;
 import com.cg.cgaicodemother.vo.AppInfoVO;
 import jakarta.validation.Valid;
@@ -24,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminAppController {
 
     private final AppManageService appManageService;
+    private final AppDeployService appDeployService;
 
-    public AdminAppController(AppManageService appManageService) {
+    public AdminAppController(AppManageService appManageService, AppDeployService appDeployService) {
         this.appManageService = appManageService;
+        this.appDeployService = appDeployService;
     }
 
     /** 分页查询应用列表（支持根据除时间外的任何字段查询，每页数量不限） */
@@ -39,6 +42,7 @@ public class AdminAppController {
             @RequestParam(required = false) String initPrompt,
             @RequestParam(required = false) String codeGenType,
             @RequestParam(required = false) String deployKey,
+            @RequestParam(required = false) String deployStatus,
             @RequestParam(required = false) Integer priority,
             @RequestParam(required = false) Long userId,
             @RequestParam(required = false) Integer isDelete,
@@ -51,6 +55,7 @@ public class AdminAppController {
         query.setInitPrompt(initPrompt);
         query.setCodeGenType(codeGenType);
         query.setDeployKey(deployKey);
+        query.setDeployStatus(deployStatus);
         query.setPriority(priority);
         query.setUserId(userId);
         query.setIsDelete(isDelete);
@@ -77,6 +82,14 @@ public class AdminAppController {
     @AuthCheck(mustRole = "admin")
     public Result<Boolean> delete(@PathVariable Long appId) {
         appManageService.adminDelete(appId);
+        return Result.success(true);
+    }
+
+    /** 强制下线任意应用（管理员只强制下线，不代为部署） */
+    @PostMapping("/{appId}/offline")
+    @AuthCheck(mustRole = "admin")
+    public Result<Boolean> offline(@PathVariable Long appId) {
+        appDeployService.adminOffline(appId);
         return Result.success(true);
     }
 }

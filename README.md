@@ -1,6 +1,6 @@
 # cg-ai-code-mother
 
-AI 代码生成平台（用户模块、AI 应用生成模块均已按排期完成开发、联调与容器化部署）。
+AI 代码生成平台（用户模块、AI 应用生成模块、平台化应用模块及应用部署均已按排期完成开发、联调与容器化部署）。
 
 ## 技术栈
 
@@ -12,7 +12,7 @@ AI 代码生成平台（用户模块、AI 应用生成模块均已按排期完�
 
 | 路径 | 说明 |
 | --- | --- |
-| `docs/` | 用户模块需求（01）/方案（02）/排期（03）；AI 模块需求（04）/方案（05）/排期（06）；应用模块需求（07）/方案（08）/排期（09） |
+| `docs/` | 用户模块需求（01）/方案（02）/排期（03）；AI 模块需求（04）/方案（05）/排期（06）；应用模块需求（07）/生成方案（08）/生成排期（09）/部署方案（10）/部署排期（11） |
 | `sql/01-user.sql` | 用户表建表脚本与初始管理员种子数据 |
 | `sql/02-ai-app.sql` | 旧 AI 应用表建表脚本 |
 | `sql/03-app.sql` | 平台化 app 表（含 `generated` 标记） |
@@ -109,11 +109,12 @@ ai:
 - **对话历史**：`GET /app/chat/{appId}/messages`（按 id 正序，每轮落 user + assistant 两条）
 - **预览/源码**：`GET /app/manage/{appId}/preview`（内联 HTML）、`/app/manage/{appId}/source`（原始文件），均需归属校验
 - **存储**：代码落盘 `uploads/app-code/{codeGenType}_{appId}/`（如 `single_1`、`multi_2`），目录由 appId 查 codeGenType 推导、不入库；删除应用联动清理目录与对话记录
-- **前端页面**：`/`（创建入口）、`/app/chat/:id`（对话页：消息列表 + 逐字代码 + iframe 预览）
+- **应用部署**：`POST /app/deploy/{appId}/deploy`（异步，返回 `DEPLOYING`，轮询 `/status` 至 `DEPLOYED`/`FAILED`）、`POST /app/deploy/{appId}/offline`、`GET /app/deploy/{appId}/status`；管理员强制下线 `POST /admin/app/{appId}/offline`；部署副本落盘 `uploads/deploy/{deployKey}/`（从 `app-code/{codeGenType}_{appId}/` 原子复制），由独立 `deploy-nginx` 容器（宿主机 **8090**）免登录静态托管，访问 `http://localhost:8090/{deployKey}/`；与主站 8124 不同源隔离 token，nginx root 只指向 `deploy/`，`app-code/` 源码不可达。部署状态 4 态：`NOT_DEPLOYED / DEPLOYING / DEPLOYED / FAILED`（`app.deployStatus`）
+- **前端页面**：`/`（创建入口）、`/app/chat/:id`（对话页：消息列表 + 逐字代码 + iframe 预览 + 部署按钮/状态/访问链接/下线）
 
-> 部署功能（对外发布链接）本期未含，另起章节。新链路代码目录与旧链路 `app-code/{userId}/{appId}/` 并存，互不干扰。
+> 部署形态：独立 nginx 容器 + 独立端口（8090），与主站不同源以防 token 泄露。详见 `docs/10`。新链路代码目录 `app-code/{codeGenType}_{appId}/` 与旧链路 `app-code/{userId}/{appId}/` 并存，互不干扰。既有库升级需手动补 `app.deployStatus` 字段（见 `docs/10` 12.4）。
 
-需求见 `docs/07-应用模块-需求.md`，方案（含实现记录）见 `docs/08-应用模块-方案设计.md`，排期与验收见 `docs/09-应用模块-开发排期.md`。
+需求见 `docs/07-应用模块-需求.md`，生成方案（含实现记录）见 `docs/08-应用模块-方案设计.md`、生成排期见 `docs/09-应用模块-开发排期.md`；**部署方案（含实现记录）见 `docs/10-应用部署-方案设计.md`、部署排期见 `docs/11-应用部署-开发排期.md`（已完成）**。
 
 ## 常用校验命令
 
