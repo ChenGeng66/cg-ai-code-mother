@@ -4,14 +4,12 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
-import type { GenerateMode } from '@/types/app'
 
 const router = useRouter()
 const appStore = useAppStore()
 const userStore = useUserStore()
 
 const requirement = ref('')
-const mode = ref<GenerateMode>('single')
 const activeFile = ref('index.html')
 
 const fileNames = computed(() => Object.keys(appStore.genFiles))
@@ -35,7 +33,8 @@ async function handleGenerate() {
     router.push({ path: '/login', query: { redirect: '/app/generate' } })
     return
   }
-  const appId = await appStore.generate(requirement.value.trim(), mode.value)
+  // 用户无需选择技术实现，新应用统一生成单文件 HTML
+  const appId = await appStore.generate(requirement.value.trim(), 'single')
   if (appId) {
     router.push(`/app/${appId}`)
   }
@@ -46,7 +45,7 @@ async function handleGenerate() {
   <div class="generate-page">
     <a-card title="AI 应用生成" class="gen-card">
       <a-typography-paragraph type="secondary">
-        用自然语言描述你想要的网页，AI 会生成原生 HTML/CSS/JS 代码并自动保存。
+        用自然语言描述你想要的网页，AI 会自动生成完整网站并保存，无需选择代码组织方式。
       </a-typography-paragraph>
 
       <a-form layout="vertical">
@@ -59,12 +58,6 @@ async function handleGenerate() {
             placeholder="例如：做一个待办清单页面，可以添加、勾选和删除任务，界面简洁美观"
             :disabled="appStore.generating"
           />
-        </a-form-item>
-        <a-form-item label="生成模式">
-          <a-radio-group v-model:value="mode" :disabled="appStore.generating">
-            <a-radio-button value="single">单文件 HTML（CSS/JS 内联）</a-radio-button>
-            <a-radio-button value="multi">多文件（index.html + style.css + script.js）</a-radio-button>
-          </a-radio-group>
         </a-form-item>
         <a-form-item>
           <a-button
@@ -105,20 +98,23 @@ async function handleGenerate() {
 
 <style scoped>
 .generate-page {
-  padding: 24px 0;
+  padding: 12px 0 20px;
 }
 
 .gen-card {
   max-width: 960px;
   margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 10px 28px rgba(166, 112, 35, 0.08);
 }
 
 .code-area {
   margin-top: 16px;
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
   padding: 16px;
-  background: #fafafa;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff8e6;
 }
 
 .code-status {
@@ -126,7 +122,7 @@ async function handleGenerate() {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
-  color: rgba(0, 0, 0, 0.65);
+  color: var(--cocoa-700);
 }
 
 .gen-error {
@@ -134,24 +130,25 @@ async function handleGenerate() {
 }
 
 .code-block {
+  max-height: 460px;
   margin: 0;
   padding: 16px;
-  background: #1f1f1f;
-  color: #d4d4d4;
-  border-radius: 6px;
-  font-family: 'Fira Code', Consolas, Monaco, monospace;
+  overflow: auto;
+  border: 1px solid #f0e0c0;
+  border-radius: 12px;
+  background: #fffdf7;
+  color: #3f2e18;
+  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.6;
-  max-height: 460px;
-  overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .code-placeholder {
-  color: #999;
-  font-size: 13px;
   padding: 24px;
+  color: #a6906c;
+  font-size: 13px;
   text-align: center;
 }
 </style>

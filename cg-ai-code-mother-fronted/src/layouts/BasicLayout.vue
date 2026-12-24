@@ -1,49 +1,33 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import GlobalHeader from '@/components/GlobalHeader.vue'
 import GlobalFooter from '@/components/GlobalFooter.vue'
+
+const route = useRoute()
+const isWorkspace = computed(() => Boolean(route.meta.workspace))
+const isAuthPage = computed(
+  () => route.name === 'login' || route.name === 'register',
+)
+const showFooter = computed(
+  () => !isWorkspace.value && !isAuthPage.value && route.name !== 'home',
+)
 </script>
 
 <template>
-  <a-layout class="basic-layout">
+  <div class="app-layout">
     <GlobalHeader />
-    <a-layout-content class="basic-content">
-      <div class="content-wrapper">
-        <router-view />
-      </div>
-    </a-layout-content>
-    <GlobalFooter />
-  </a-layout>
+    <main class="app-main" :class="{ 'is-workspace': isWorkspace }">
+      <router-view />
+    </main>
+    <GlobalFooter v-if="showFooter" />
+  </div>
 </template>
 
 <style scoped>
-.basic-layout {
-  min-height: 100vh;
+.app-main.is-workspace {
   display: flex;
   flex-direction: column;
-}
-
-.basic-content {
-  flex: 1;
-  background: #f0f2f5;
-  padding: 24px;
-}
-
-.content-wrapper {
-  max-width: 1200px;
-  margin: 0 auto;
-  min-height: 100%;
-  background: #fff;
-  padding: 24px;
-  border-radius: 8px;
-}
-
-@media (max-width: 768px) {
-  .basic-content {
-    padding: 12px;
-  }
-
-  .content-wrapper {
-    padding: 16px;
-  }
+  overflow: hidden;
 }
 </style>

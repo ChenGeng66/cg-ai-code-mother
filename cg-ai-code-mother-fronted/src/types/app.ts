@@ -70,6 +70,10 @@ export interface PlatformApp {
   deployUrl?: string | null
   priority?: number
   userId?: number
+  /** 创建者昵称（列表/详情由后端回填，可为空） */
+  userName?: string | null
+  /** 创建者头像 URL（列表/详情由后端回填，可为空） */
+  userAvatar?: string | null
   editTime?: string | null
   createTime?: string | null
   updateTime?: string | null
@@ -81,6 +85,34 @@ export interface CreateAppPayload {
   initPrompt: string
   appName?: string
   codeGenType?: GenerateMode
+}
+
+/** 用户修改自己的应用：仅应用名称 */
+export interface AppUpdatePayload {
+  appName: string
+}
+
+/** 管理员修改应用：字段为 null 表示不修改 */
+export interface AppAdminUpdatePayload {
+  appName?: string
+  cover?: string
+  priority?: number
+}
+
+/** 管理员精确查询条件（不支持时间字段） */
+export interface AppAdminQueryParams {
+  id?: number
+  appName?: string
+  cover?: string
+  initPrompt?: string
+  codeGenType?: GenerateMode
+  deployKey?: string
+  deployStatus?: DeployStatus
+  priority?: number
+  userId?: number
+  isDelete?: number
+  pageNum?: number
+  pageSize?: number
 }
 
 /** 对话消息（对应后端 ChatMessageVO） */

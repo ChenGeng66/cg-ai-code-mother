@@ -2,10 +2,14 @@
 import { computed, reactive, ref } from 'vue'
 import { Upload, message } from 'ant-design-vue'
 import type { UploadProps } from 'ant-design-vue'
+import AppIcon from '@/components/AppIcon.vue'
+import mascotAvatar from '@/assets/mascot-avatar.jpg'
 import { updateUserApi, uploadAvatarApi } from '@/api/user'
+import { useAppDisplay } from '@/composables/useAppDisplay'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
+const { formatDate } = useAppDisplay()
 
 const saving = ref(false)
 const uploading = ref(false)
@@ -18,12 +22,10 @@ const roleLabel = computed(() =>
   userStore.user?.userRole === 'admin' ? '管理员' : '普通用户',
 )
 
-const avatarText = computed(() => {
-  const name = userStore.user?.userName || userStore.user?.userAccount || 'U'
-  return name.slice(0, 1).toUpperCase()
-})
+const avatarSrc = computed(() => userStore.user?.userAvatar || mascotAvatar)
 
 async function handleSave() {
+  if (saving.value) return
   if (formState.userName.length > 256) {
     message.error('昵称长度不能超过 256')
     return
@@ -39,7 +41,7 @@ async function handleSave() {
       userProfile: formState.userProfile,
     })
     userStore.setUser(updated)
-    message.success('资料已更新')
+    message.success('资料已更新，今天也元气满满！')
   } catch {
     // 错误已由请求拦截器统一提示
   } finally {
@@ -73,7 +75,7 @@ const handleUploadAvatar: UploadProps['customRequest'] = async (options) => {
     const url = await uploadAvatarApi(file)
     await userStore.fetchCurrent()
     options.onSuccess?.(url)
-    message.success('头像上传成功')
+    message.success('头像上传成功，新头像真好看！')
   } catch (error) {
     options.onError?.(error instanceof Error ? error : new Error('头像上传失败'))
   } finally {
@@ -83,22 +85,42 @@ const handleUploadAvatar: UploadProps['customRequest'] = async (options) => {
 </script>
 
 <template>
-  <div class="profile-page">
-    <a-card title="个人资料" :bordered="false">
+  <div class="page-narrow">
+    <div class="profile-card sticker">
+      <div class="profile-banner">
+        <span class="tape tape-left"></span>
+        <span class="tape tape-right tape-pink"></span>
+        <svg class="doodle float-a" style="left: 8%; top: 22%; width: 30px; color: #fff3c4" viewBox="0 0 24 24">
+          <use href="#i-star" />
+        </svg>
+        <svg class="doodle float-b" style="left: 28%; bottom: 18%; width: 24px; color: #fff3c4" viewBox="0 0 24 24">
+          <use href="#i-heart" />
+        </svg>
+        <svg class="doodle float-c" style="right: 9%; top: 24%; width: 32px; color: #fff3c4" viewBox="0 0 24 24">
+          <use href="#i-note" />
+        </svg>
+        <svg class="doodle float-b" style="right: 26%; bottom: 16%; width: 22px; color: #fff3c4" viewBox="0 0 24 24">
+          <use href="#i-spark" />
+        </svg>
+        <span class="banner-word">创作小天地</span>
+        <div class="scallop scallop-down cream"></div>
+      </div>
+
       <div class="profile-head">
-        <a-avatar :size="80" :src="userStore.user?.userAvatar || undefined" class="profile-avatar">
-          {{ avatarText }}
-        </a-avatar>
-        <div class="profile-meta">
-          <div class="profile-name">
-            {{ userStore.user?.userName || userStore.user?.userAccount }}
+        <div class="profile-avatar-wrap">
+          <div class="profile-avatar">
+            <img :src="avatarSrc" :alt="`${userStore.user?.userName || '用户'}的头像`" />
           </div>
-          <a-space>
-            <a-tag :color="userStore.user?.userRole === 'admin' ? 'gold' : 'blue'">
+          <span class="avatar-sticker"><AppIcon name="spark" /></span>
+        </div>
+        <div class="profile-meta">
+          <div class="profile-name-row">
+            <h1>{{ userStore.user?.userName || userStore.user?.userAccount }}</h1>
+            <span class="role-tag big" :class="userStore.user?.userRole === 'admin' ? 'gold' : 'blue'">
               {{ roleLabel }}
-            </a-tag>
-            <span class="profile-account">账号：{{ userStore.user?.userAccount }}</span>
-          </a-space>
+            </span>
+          </div>
+          <p class="profile-account">账号：{{ userStore.user?.userAccount }} · 个人主页</p>
           <div class="profile-upload">
             <a-upload
               accept=".jpg,.jpeg,.png,.webp,.gif"
@@ -106,95 +128,84 @@ const handleUploadAvatar: UploadProps['customRequest'] = async (options) => {
               :before-upload="beforeUpload"
               :custom-request="handleUploadAvatar"
             >
-              <a-button size="small" :loading="uploading">上传头像</a-button>
+              <button type="button" class="btn btn-primary btn-sm" :disabled="uploading">
+                <span v-if="uploading" class="mini-spinner"></span>
+                <AppIcon v-else name="upload" />
+                {{ uploading ? '上传中…' : '上传头像' }}
+              </button>
             </a-upload>
-            <span class="upload-tip">支持 jpg/jpeg/png/webp/gif，不超过 2MB</span>
+            <span class="upload-tip">支持 jpg / jpeg / png / webp / gif，不超过 2MB</span>
           </div>
+        </div>
+        <div class="profile-sticker-note">
+          <span>今天也要</span><b>开心创作！</b>
         </div>
       </div>
 
-      <a-divider />
+      <div class="profile-body">
+        <div class="profile-form-card">
+          <h2 class="card-title"><AppIcon name="edit" />基本资料</h2>
+          <form novalidate @submit.prevent="handleSave">
+            <label class="field">
+              <span class="field-label">账号 <em class="field-optional">不可修改</em></span>
+              <span class="input-wrap">
+                <AppIcon name="lock" class="input-icon" />
+                <input class="input" type="text" :value="userStore.user?.userAccount" disabled />
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">昵称</span>
+              <span class="input-wrap">
+                <AppIcon name="user" class="input-icon" />
+                <input
+                  v-model="formState.userName"
+                  class="input"
+                  type="text"
+                  maxlength="256"
+                  placeholder="请输入昵称"
+                  :disabled="saving"
+                />
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">个人简介</span>
+              <textarea
+                v-model="formState.userProfile"
+                class="textarea"
+                rows="4"
+                maxlength="512"
+                placeholder="介绍一下自己吧"
+                :disabled="saving"
+              ></textarea>
+              <span class="field-hint">最多 512 个字符 · 已输入 {{ formState.userProfile.length }} 个</span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-lg" :disabled="saving">
+              <span v-if="saving" class="mini-spinner"></span>
+              <AppIcon v-else name="check" />
+              {{ saving ? '保存中…' : '保存资料' }}
+            </button>
+          </form>
+        </div>
 
-      <a-form layout="vertical" :model="formState" @finish="handleSave">
-        <a-form-item label="账号">
-          <a-input :value="userStore.user?.userAccount" disabled />
-        </a-form-item>
-        <a-form-item label="昵称">
-          <a-input
-            v-model:value="formState.userName"
-            :maxlength="256"
-            show-count
-            placeholder="请输入昵称"
-          />
-        </a-form-item>
-        <a-form-item label="简介">
-          <a-textarea
-            v-model:value="formState.userProfile"
-            :maxlength="512"
-            :rows="4"
-            show-count
-            placeholder="介绍一下自己"
-          />
-        </a-form-item>
-        <a-button type="primary" html-type="submit" :loading="saving">保存资料</a-button>
-      </a-form>
-    </a-card>
+        <aside class="profile-side">
+          <div class="sticker fact-card">
+            <h2 class="card-title"><AppIcon name="star" />账号小档案</h2>
+            <ul class="fact-list">
+              <li><span>用户 ID</span><b>{{ userStore.user?.id }}</b></li>
+              <li>
+                <span>角色</span>
+                <b :class="userStore.user?.userRole === 'admin' ? 'gold-text' : ''">{{ roleLabel }}</b>
+              </li>
+              <li><span>账号状态</span><b class="deployed-text">正常</b></li>
+              <li><span>加入时间</span><b>{{ formatDate(userStore.user?.createTime) }}</b></li>
+            </ul>
+            <div class="fact-foot">
+              <img :src="avatarSrc" alt="" />
+              <span>头像会显示在顶部导航和你的作品旁边</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
   </div>
 </template>
-
-<style scoped>
-.profile-page {
-  max-width: 720px;
-  margin: 0 auto;
-}
-
-.profile-head {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-}
-
-.profile-avatar {
-  flex-shrink: 0;
-  background: #1677ff;
-  font-size: 28px;
-}
-
-.profile-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.profile-name {
-  font-size: 20px;
-  font-weight: 600;
-}
-
-.profile-account {
-  color: #666;
-}
-
-.profile-upload {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 4px;
-}
-
-.upload-tip {
-  color: #999;
-  font-size: 12px;
-}
-
-@media (max-width: 576px) {
-  .profile-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .profile-upload {
-    flex-wrap: wrap;
-  }
-}
-</style>

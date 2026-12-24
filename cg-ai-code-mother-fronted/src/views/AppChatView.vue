@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, nextTick } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
+import AppIcon from '@/components/AppIcon.vue'
+import mascotAvatar from '@/assets/mascot-avatar.jpg'
+import { useAppDisplay } from '@/composables/useAppDisplay'
+import { highlightCode, codeKind } from '@/composables/useCodeHighlight'
+import { burstAt } from '@/composables/useConfetti'
+import { useUserStore } from '@/stores/user'
 import {
   chatToGenCodeApi,
   deployAppApi,
@@ -9,7 +15,9 @@ import {
   getMessagesApi,
   getPlatformAppApi,
   getPlatformPreviewApi,
-  offlineAppApi,
+  getPlatformSourceApi,
+  updatePlatformAppApi,
+  deletePlatformAppApi,
 } from '@/api/app'
 import type {
   ChatMessage,
@@ -23,74 +31,216 @@ import type {
 const route = useRoute()
 const router = useRouter()
 const appId = Number(route.params.id)
-
+const { formatTime, timeAgo, deployClass, modeText } = useAppDisplay()
+const userStore = useUserStore()
 const app = ref<PlatformApp | null>(null)
 const messages = ref<ChatMessage[]>([])
 const input = ref('')
+const loaded = ref(false)
 const generating = ref(false)
 const stageText = ref('')
 const errorText = ref('')
-
-/** 本轮逐字生成的代码，按文件名累积（首次/继续都会重新填充） */
 const genFiles = ref<Record<string, string>>({})
-const activeTab = ref('code')
-const activeFile = ref('index.html')
-const fileNames = computed(() => Object.keys(genFiles.value))
+/** 已落盘的最新源码（历史回显用）：进入页面或生成完成后从 /source 读取 */
+const historyFiles = ref<Record<string, string>>({})
+const genFailed = ref(false)
+const activeFile = ref('')
 const previewHtml = ref('')
-const showCode = ref(false)
+const previewKey = ref(0)
+const previewLoading = ref(false)
 
-/* ========== 部署状态（/app/deploy） ========== */
+const lastMessage = computed(() => messages.value[messages.value.length - 1])
+/** 生成中/流式占位消息存在时展示流式缓冲，否则展示已落盘源码 */
+const usingStreamCode = computed(
+  () =>
+    generating.value ||
+    Boolean(lastMessage.value && lastMessage.value.role === 'assistant' && lastMessage.value.id < 0),
+)
+const codeFiles = computed<Record<string, string>>(() =>
+  usingStreamCode.value ? genFiles.value : historyFiles.value,
+)
+const fileNames = computed(() => Object.keys(codeFiles.value))
+const activeCode = computed(
+  () => codeFiles.value[activeFile.value] || codeFiles.value[fileNames.value[0] ?? ''] || '',
+)
+const highlightedCode = computed(() =>
+  highlightCode(activeCode.value, codeKind(activeFile.value || fileNames.value[0] || 'index.html')),
+)
+const streamCodeLength = computed(() =>
+  fileNames.value.reduce((sum, name) => sum + (codeFiles.value[name]?.length || 0), 0),
+)
+const hasPreview = computed(() => Boolean(previewHtml.value) && !generating.value)
+
+const meChar = computed(() => {
+  const name = userStore.user?.userName || userStore.user?.userAccount || '我'
+  return name.slice(0, 1).toUpperCase()
+})
+
+const userMsgOrder = computed(() => {
+  const map = new Map<number, number>()
+  let index = 0
+  for (const msg of messages.value) {
+    if (msg.role === 'user') {
+      map.set(msg.id, index)
+      index += 1
+    }
+  }
+  return map
+})
+
+function userBubbleLabel(msg: ChatMessage) {
+  return (userMsgOrder.value.get(msg.id) ?? 0) === 0 ? '我的需求' : '继续优化'
+}
+
+function fileKind(name: string) {
+  if (name.endsWith('.css')) return 'css'
+  if (name.endsWith('.js')) return 'js'
+  if (name.endsWith('.html') || name.endsWith('.htm')) return 'html'
+  return 'other'
+}
+
+function showCodeCard(msg: ChatMessage) {
+  if (msg.role !== 'assistant') return false
+  const list = messages.value
+  // 只在最后一条 AI 消息下方展示代码：历史回显最新源码，流式时展示实时缓冲
+  if (list[list.length - 1] !== msg) return false
+  if (genFailed.value) return false
+  if (generating.value) return true
+  return fileNames.value.length > 0
+}
+
+function formatCount(value: number) {
+  return value.toLocaleString('en-US')
+}
+
+// ===== 流式代码展示：rAF 合批刷新 + 跟随滚动 =====
+// 后端 code 事件可能在短时间内大量到达，逐个事件改响应式状态会压死主线程（页面无响应），
+// 这里先写入普通缓冲区，每帧最多合并刷新一次。
+const codeAutoFollow = ref(true)
+const chatAutoFollow = ref(true)
+let codeBuffer: Record<string, string> = {}
+let codeRafId: number | null = null
+const NEAR_BOTTOM_OFFSET = 24
+
+const composerShake = ref(false)
+let shakeTimer: ReturnType<typeof setTimeout> | undefined
+
+function triggerComposerShake() {
+  composerShake.value = false
+  if (shakeTimer) clearTimeout(shakeTimer)
+  requestAnimationFrame(() => {
+    composerShake.value = true
+    shakeTimer = setTimeout(() => {
+      composerShake.value = false
+    }, 420)
+  })
+}
+
+function isNearBottom(el: HTMLElement) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_OFFSET
+}
+
+function onChatScroll() {
+  const list = document.getElementById('chat-message-list')
+  if (list) chatAutoFollow.value = isNearBottom(list)
+}
+
+function onCodeScroll() {
+  const box = document.getElementById('stream-code-box')
+  if (box) codeAutoFollow.value = isNearBottom(box)
+}
+
+function scrollCodeToBottom() {
+  if (!codeAutoFollow.value) return
+  nextTick(() => {
+    const box = document.getElementById('stream-code-box')
+    if (box) box.scrollTop = box.scrollHeight
+  })
+}
+
+function flushCodeBuffer() {
+  codeRafId = null
+  const paths = Object.keys(codeBuffer)
+  if (!paths.length) return
+  const next = { ...genFiles.value }
+  for (const path of paths) {
+    next[path] = (next[path] || '') + codeBuffer[path]
+  }
+  codeBuffer = {}
+  genFiles.value = next
+  scrollCodeToBottom()
+}
+
+function scheduleCodeFlush() {
+  if (codeRafId !== null) return
+  codeRafId = window.requestAnimationFrame(flushCodeBuffer)
+}
+
+function cancelCodeFlush() {
+  if (codeRafId !== null) {
+    window.cancelAnimationFrame(codeRafId)
+    codeRafId = null
+  }
+}
+
+function resetCodeStream() {
+  cancelCodeFlush()
+  codeBuffer = {}
+  genFiles.value = {}
+  activeFile.value = ''
+  codeAutoFollow.value = true
+}
+
+function selectFile(name: string) {
+  activeFile.value = name
+  codeAutoFollow.value = true
+  scrollCodeToBottom()
+}
+
 const deployStatus = ref<DeployStatus>('NOT_DEPLOYED')
 const deployUrl = ref('')
-const deployedTime = ref<string | null>(null)
 const deploying = ref(false)
+const deployBtn = ref<HTMLButtonElement | null>(null)
 let pollTimer: number | null = null
 let pollCount = 0
+let autoStarted = false
 
 const deployStatusText = computed(() => {
-  switch (deployStatus.value) {
-    case 'DEPLOYING':
-      return '部署中'
-    case 'DEPLOYED':
-      return '已部署'
-    case 'FAILED':
-      return '部署失败'
-    default:
-      return '未部署'
+  const map: Record<DeployStatus, string> = {
+    NOT_DEPLOYED: '未部署',
+    DEPLOYING: '部署中',
+    DEPLOYED: '已部署',
+    FAILED: '部署失败',
   }
+  return map[deployStatus.value]
 })
-const deployStatusColor = computed(() => {
-  switch (deployStatus.value) {
-    case 'DEPLOYING':
-      return 'processing'
-    case 'DEPLOYED':
-      return 'success'
-    case 'FAILED':
-      return 'error'
-    default:
-      return 'default'
-  }
-})
+
 const deployActionText = computed(() => {
   if (deployStatus.value === 'DEPLOYED') return '重新部署'
   if (deployStatus.value === 'FAILED') return '重试部署'
-  return '部署'
+  return '立即部署'
 })
-/** 已生成代码且不在部署中 / 生成中才可发起部署 */
+
+const deployIcon = computed(() => {
+  if (deployStatus.value === 'DEPLOYED' || deployStatus.value === 'FAILED') return 'refresh'
+  return 'rocket'
+})
+
 const canDeploy = computed(
-  () => app.value?.generated === 1 && deployStatus.value !== 'DEPLOYING' && !generating.value,
+  () => loaded.value && app.value?.generated === 1 && deployStatus.value !== 'DEPLOYING' && !generating.value,
 )
 
 const stageMap: Record<string, string> = {
-  GENERATING: 'AI 正在生成代码...',
-  SAVING: '正在保存代码...',
-  RETRY: '校验未通过，正在重新生成...',
+  GENERATING: 'AI 正在理解需求并生成代码',
+  VALIDATING: '正在检查代码完整性',
+  SAVING: '正在保存生成结果',
+  RETRY: '正在优化并重新生成',
 }
 
 onMounted(async () => {
   if (!appId || Number.isNaN(appId)) {
-    message.error('应用 id 非法')
-    router.push('/app/list')
+    message.error('应用 ID 非法')
+    router.push('/')
     return
   }
   try {
@@ -100,43 +250,37 @@ onMounted(async () => {
     ])
     app.value = detail
     messages.value = history
-    // 已有代码：拉一次预览，展示最新生成结果
-    if (detail.codeGenType) {
-      try {
-        previewHtml.value = (await getPlatformPreviewApi(appId)).html
-      } catch {
-        // 尚未生成过代码，预览为空属正常
-      }
-    }
-    // 拉一次部署状态（上次若停在 DEPLOYING 会自动续上轮询）
+    loaded.value = true
     await loadDeploy()
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : '加载应用失败')
+    if (detail.generated === 1) {
+      await Promise.all([loadSourceFiles(), loadPreview()])
+      scrollMessages(true)
+    } else if (!autoStarted) {
+      autoStarted = true
+      const prompt = detail.initPrompt?.trim()
+      if (prompt) await send(prompt, true)
+    }
+  } catch {
+    // 请求层已统一提示错误
   }
 })
 
 onUnmounted(() => {
   stopPolling()
+  cancelCodeFlush()
+  if (shakeTimer) clearTimeout(shakeTimer)
 })
 
-async function send() {
-  const text = input.value.trim()
-  if (!text) {
-    message.warning('请输入你的需求')
-    return
-  }
-  if (generating.value) {
-    message.warning('正在生成中，请稍候')
-    return
-  }
-  generating.value = true
-  errorText.value = ''
-  stageText.value = stageMap.GENERATING || 'AI 正在生成代码...'
-  genFiles.value = {}
-  previewHtml.value = ''
-  showCode.value = true
+function scrollMessages(force = false) {
+  nextTick(() => {
+    const list = document.getElementById('chat-message-list')
+    if (!list) return
+    // 用户主动上滑查看历史时不再强行拉回底部
+    if (force || chatAutoFollow.value) list.scrollTop = list.scrollHeight
+  })
+}
 
-  // 立即把用户消息显示在对话区（后端会落库，刷新后以历史为准）
+function pushUserMessage(text: string) {
   messages.value.push({
     id: -Date.now(),
     appId,
@@ -144,84 +288,147 @@ async function send() {
     content: text,
     createTime: new Date().toISOString(),
   })
-  input.value = ''
+}
+
+function upsertAssistantMessage(content: string) {
+  const last = messages.value[messages.value.length - 1]
+  if (last?.role === 'assistant' && last.id < 0) {
+    last.content = content
+  } else {
+    messages.value.push({
+      id: -Date.now() - 1,
+      appId,
+      role: 'assistant',
+      content,
+      createTime: new Date().toISOString(),
+    })
+  }
+  scrollMessages()
+}
+
+function onComposerKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+  event.preventDefault()
+  void send()
+}
+
+async function send(text = input.value.trim(), automatic = false) {
+  if (!automatic && !text) {
+    triggerComposerShake()
+    message.warning('先告诉 LULU 你想怎么改吧')
+    return
+  }
+  if (generating.value || !loaded.value) return
+  generating.value = true
+  errorText.value = ''
+  genFailed.value = false
+  stageText.value = 'AI 正在理解需求并生成代码'
+  resetCodeStream()
+  previewHtml.value = ''
+  chatAutoFollow.value = true
+  pushUserMessage(text)
+  upsertAssistantMessage(stageText.value)
+  if (!automatic) input.value = ''
+  scrollMessages(true)
 
   await chatToGenCodeApi(appId, text, {
-    onStatus: (s: SseStatus) => {
-      stageText.value = stageMap[s.stage] || s.message
-      if (s.stage === 'RETRY') {
-        genFiles.value = {} // 重试：清空上一轮不完整代码
+    onStatus: (status: SseStatus) => {
+      stageText.value = stageMap[status.stage] || status.message
+      upsertAssistantMessage(stageText.value)
+      if (status.stage === 'RETRY') {
+        resetCodeStream()
       }
     },
     onCode: (code: SseCode) => {
       if (!code.path) return
-      genFiles.value = {
-        ...genFiles.value,
-        [code.path]: (genFiles.value[code.path] || '') + code.text,
-      }
-      activeFile.value = code.path
-      scrollCodeToEnd()
+      if (!activeFile.value) activeFile.value = code.path
+      // 先写入非响应式缓冲区，按帧合并后再更新界面，避免高频重渲染卡死页面
+      codeBuffer[code.path] = (codeBuffer[code.path] || '') + code.text
+      scheduleCodeFlush()
     },
-    onResult: async (result) => {
+    onResult: async () => {
       stageText.value = '生成完成'
-      // 成功后重新拉历史（拿到后端落库的 user + assistant 两条，去掉本地临时消息）
       try {
-        messages.value = await getMessagesApi(appId)
+        const [history, detail] = await Promise.all([
+          getMessagesApi(appId),
+          getPlatformAppApi(appId),
+        ])
+        messages.value = history
+        app.value = detail
       } catch {
-        /* 保留本地消息 */
+        messages.value = messages.value.filter((item) => item.id >= 0)
       }
-      // 拉预览 HTML
-      try {
-        previewHtml.value = (await getPlatformPreviewApi(appId)).html
-      } catch {
-        // 预览获取失败不影响生成成功
-      }
-      // 刷新应用详情：generated 置 1 后部署按钮才可用
-      try {
-        app.value = await getPlatformAppApi(appId)
-      } catch {
-        /* 忽略 */
-      }
+      // 拉取最新落盘源码，替换流式缓冲用于完成后的代码展示
+      await loadSourceFiles()
+      await loadPreview()
       if (deployStatus.value === 'DEPLOYED') {
-        message.success('生成完成：代码已更新，重新部署后线上才会生效')
+        message.success('应用已更新，重新部署后线上链接才会生效')
       } else {
-        message.success(result.summary ? `生成完成：${result.summary}` : '生成完成')
+        message.success('网站生成完成，快在右边看看效果吧')
       }
     },
-    onError: (err) => {
-      errorText.value = `生成失败（${err.code}）：${err.message}`
+    onError: (error) => {
+      genFailed.value = true
+      errorText.value = `生成失败（${error.code}）：${error.message}`
+      upsertAssistantMessage(errorText.value)
       message.error(errorText.value)
     },
     onDone: () => {
+      cancelCodeFlush()
+      flushCodeBuffer()
       generating.value = false
+      scrollMessages()
     },
   })
 }
 
-function scrollCodeToEnd() {
-  nextTick(() => {
-    const el = document.getElementById('code-pre') as HTMLElement | null
-    if (el) el.scrollTop = el.scrollHeight
-  })
+async function loadSourceFiles() {
+  try {
+    const files = await getPlatformSourceApi(appId)
+    const map: Record<string, string> = {}
+    for (const file of files) map[file.path] = file.content
+    historyFiles.value = map
+    if (!activeFile.value || !(activeFile.value in map)) {
+      activeFile.value = files[0]?.path || ''
+    }
+  } catch {
+    historyFiles.value = {}
+  }
 }
 
-function goBack() {
-  router.push('/app/list')
+async function loadPreview() {
+  // 注意：result 事件先于 done 到达，此时 generating 仍为 true，不能以它作为拦截条件
+  if (!app.value || app.value.generated !== 1) return
+  previewLoading.value = true
+  try {
+    const preview = await getPlatformPreviewApi(appId)
+    previewHtml.value = preview.html
+    previewKey.value += 1
+  } catch {
+    previewHtml.value = ''
+  } finally {
+    previewLoading.value = false
+  }
 }
 
-/* ========== 部署交互 ========== */
+function refreshPreview() {
+  previewKey.value += 1
+  message.success('预览已刷新')
+}
 
 function applyDeploy(vo: DeployVO) {
   deployStatus.value = vo.deployStatus || 'NOT_DEPLOYED'
   deployUrl.value = vo.deployUrl || ''
-  deployedTime.value = vo.deployedTime || null
+}
+
+function celebrateDeploy() {
+  burstAt(deployBtn.value, 34)
 }
 
 async function loadDeploy() {
   try {
     applyDeploy(await getDeployStatusApi(appId))
   } catch {
-    // 状态拉取失败不影响页面其它区域
     return
   }
   if (deployStatus.value === 'DEPLOYING') {
@@ -237,7 +444,6 @@ function stopPolling() {
   }
 }
 
-/** 轮询部署状态：1.5s 一次，直到 DEPLOYED / FAILED，最多 40 次（约 60s） */
 function startPolling() {
   stopPolling()
   pollCount = 0
@@ -249,7 +455,8 @@ function startPolling() {
       if (vo.deployStatus === 'DEPLOYED') {
         stopPolling()
         deploying.value = false
-        message.success('部署成功，线上链接已可用')
+        celebrateDeploy()
+        message.success('部署成功，线上链接已可用，快分享给朋友吧')
         return
       }
       if (vo.deployStatus === 'FAILED') {
@@ -259,12 +466,12 @@ function startPolling() {
         return
       }
     } catch {
-      // 单次轮询失败继续下一次
+      // 单次轮询失败时继续重试
     }
     if (pollCount >= 40) {
       stopPolling()
       deploying.value = false
-      message.warning('部署仍在进行中，请稍后刷新查看状态')
+      message.warning('部署还在路上，稍后刷新看看状态吧')
     }
   }, 1500)
 }
@@ -276,306 +483,410 @@ async function handleDeploy() {
     const vo = await deployAppApi(appId)
     applyDeploy(vo)
     if (vo.deployStatus === 'DEPLOYING') {
-      message.info('正在部署，请稍候...')
+      message.info('正在部署，请稍候')
       startPolling()
     } else {
       deploying.value = false
-      if (vo.deployStatus === 'DEPLOYED') message.success('部署成功')
+      if (vo.deployStatus === 'DEPLOYED') {
+        celebrateDeploy()
+        message.success('部署成功！链接已生成，快分享给朋友吧')
+      }
     }
   } catch {
-    // 错误提示已由请求拦截器统一弹出（40011 未生成 / 40902 部署中）
     deploying.value = false
   }
 }
 
-function handleOffline() {
+async function copyDeployUrl() {
+  if (!deployUrl.value) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(deployUrl.value)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = deployUrl.value
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      document.body.removeChild(textarea)
+    }
+    message.success('链接已复制，快去分享给朋友吧')
+  } catch {
+    message.warning('复制失败，请手动选中链接复制')
+  }
+}
+
+// 应用详情
+const detailVisible = ref(false)
+
+function openDetail() {
+  if (loaded.value && app.value) detailVisible.value = true
+}
+
+async function handleDeleteApp() {
+  if (!app.value) return
   Modal.confirm({
-    title: '确认取消部署',
-    content: '下线后访问链接立即失效，应用回到未部署状态。确认继续？',
-    okText: '下线',
+    title: `确认删除「${app.value.appName}」？`,
+    content: '删除后应用、代码、对话和部署链接都会失效，且不可恢复。',
+    okText: '删除',
     okType: 'danger',
     cancelText: '取消',
     async onOk() {
       try {
-        applyDeploy(await offlineAppApi(appId))
-        stopPolling()
-        deploying.value = false
-        message.success('已下线，访问链接已失效')
+        await deletePlatformAppApi(appId)
+        message.success('应用已删除')
+        detailVisible.value = false
+        router.push('/')
       } catch {
-        // 错误提示已由请求拦截器统一弹出
+        // 请求层已统一提示错误
       }
     },
   })
 }
+
+// 应用名称修改
+const renameVisible = ref(false)
+const renameValue = ref('')
+const renaming = ref(false)
+
+function openRename() {
+  if (!loaded.value || !app.value) return
+  renameValue.value = app.value.appName
+  renameVisible.value = true
+}
+
+async function submitRename() {
+  const name = renameValue.value.trim()
+  if (!name) {
+    message.warning('应用名称不能为空')
+    return
+  }
+  if (name.length > 256) {
+    message.warning('应用名称不能超过 256 个字符')
+    return
+  }
+  if (name === app.value?.appName) {
+    renameVisible.value = false
+    return
+  }
+  renaming.value = true
+  try {
+    await updatePlatformAppApi(appId, { appName: name })
+    if (app.value) app.value = { ...app.value, appName: name }
+    message.success('应用名称已修改')
+    renameVisible.value = false
+  } catch {
+    // 请求层已统一提示错误
+  } finally {
+    renaming.value = false
+  }
+}
+
+function editApp() {
+  detailVisible.value = false
+  router.push(`/app/edit/${appId}?from=chat`)
+}
 </script>
 
 <template>
-  <div class="chat-page">
-    <a-card class="chat-card">
-      <template #title>
-        <div class="chat-title">
-          <a-button type="text" @click="goBack">← 返回</a-button>
-          <span>{{ app?.appName || '应用对话' }}</span>
-          <a-tag :color="app?.codeGenType === 'multi' ? 'blue' : 'green'">
-            {{ app?.codeGenType === 'multi' ? '多文件' : '单文件' }}
-          </a-tag>
-        </div>
-      </template>
-
-      <template #extra>
-        <a-space>
-          <a-tag :color="deployStatusColor">{{ deployStatusText }}</a-tag>
-          <a-button
-            v-if="deployStatus === 'DEPLOYED' || deployStatus === 'DEPLOYING'"
-            danger
-            :disabled="deployStatus === 'DEPLOYING'"
-            @click="handleOffline"
-          >
-            下线
-          </a-button>
-          <a-tooltip :title="app?.generated === 1 ? undefined : '请先生成代码再部署'">
-            <span>
-              <a-button
-                type="primary"
-                :loading="deploying"
-                :disabled="!canDeploy"
-                @click="handleDeploy"
-              >
-                {{ deploying ? '部署中...' : deployActionText }}
-              </a-button>
-            </span>
-          </a-tooltip>
-        </a-space>
-      </template>
-
-      <!-- 部署信息条 -->
-      <div v-if="deployStatus === 'DEPLOYED' && deployUrl" class="deploy-bar">
-        <a-tag color="success">已部署</a-tag>
-        <span class="deploy-label">线上地址：</span>
-        <a :href="deployUrl" target="_blank" rel="noopener noreferrer" class="deploy-link">
-          {{ deployUrl }}
-        </a>
-      </div>
-      <a-alert
-        v-else-if="deployStatus === 'FAILED'"
-        type="error"
-        show-icon
-        class="deploy-alert"
-        message="部署失败：可点击「重试部署」重新发布"
-      />
-
-      <div class="chat-body">
-        <!-- 左：对话区 -->
-        <div class="chat-left">
-          <div class="message-list">
-            <div v-if="!messages.length" class="empty-hint">
-              输入你的需求，AI 将为你生成网站。首次生成会自动使用创建时的初始提示词。
-            </div>
-            <div
-              v-for="msg in messages"
-              :key="msg.id"
-              class="message-item"
-              :class="msg.role"
+  <div class="workspace">
+    <header class="ws-header">
+      <button type="button" class="round-btn" aria-label="返回首页" @click="router.push('/')">
+        <AppIcon name="arrow-l" />
+      </button>
+      <div class="ws-app">
+        <span class="ws-app-icon"><img :src="mascotAvatar" alt="" /></span>
+        <div class="ws-app-text">
+          <div class="ws-app-title">
+            <h1>{{ app?.appName || '应用对话' }}</h1>
+            <button
+              type="button"
+              class="mini-icon-btn"
+              aria-label="修改应用名称"
+              :disabled="!loaded"
+              @click="openRename"
             >
-              <div class="message-role">{{ msg.role === 'user' ? '我' : 'AI' }}</div>
-              <div class="message-content">{{ msg.content }}</div>
-            </div>
+              <AppIcon name="edit" />
+            </button>
           </div>
-
-          <div class="composer">
-            <a-textarea
-              v-model:value="input"
-              :rows="3"
-              :maxlength="2000"
-              show-count
-              placeholder="描述你想要生成或修改的网站，例如：加一个深色模式切换按钮"
-              :disabled="generating"
-              @press-enter="send"
-            />
-            <div class="composer-actions">
-              <span class="stage-text">{{ stageText }}</span>
-              <a-button type="primary" :loading="generating" :disabled="!input.trim()" @click="send">
-                {{ generating ? '生成中...' : '发送' }}
-              </a-button>
-            </div>
-            <a-alert v-if="errorText" type="error" :message="errorText" show-icon class="gen-error" />
-          </div>
-        </div>
-
-        <!-- 右：代码 + 预览 -->
-        <div class="chat-right">
-          <a-tabs v-model:activeKey="activeTab">
-            <a-tab-pane key="code" tab="代码">
-              <div class="code-status">
-                <a-spin v-if="generating" size="small" />
-                <span>{{ stageText }}</span>
-              </div>
-              <a-tabs v-if="fileNames.length" v-model:activeKey="activeFile" size="small">
-                <a-tab-pane v-for="name in fileNames" :key="name" :tab="name">
-                  <pre id="code-pre" class="code-block"><code>{{ genFiles[name] }}</code></pre>
-                </a-tab-pane>
-              </a-tabs>
-              <div v-else class="code-placeholder">代码将在这里逐字显示...</div>
-            </a-tab-pane>
-            <a-tab-pane key="preview" tab="预览">
-              <div v-if="previewHtml" class="preview-wrap">
-                <iframe :srcdoc="previewHtml" sandbox="allow-scripts" class="preview-frame" />
-              </div>
-              <div v-else class="code-placeholder">生成完成后可在此预览效果</div>
-            </a-tab-pane>
-          </a-tabs>
+          <span class="ws-app-meta">
+            <b class="dot"></b>
+            {{ app?.codeGenType === 'multi' ? '多文件网站' : '单文件网站' }}
+            <template v-if="app?.createTime"> · {{ timeAgo(app.createTime) }}创建</template>
+          </span>
         </div>
       </div>
-    </a-card>
+      <div class="ws-actions">
+        <span class="status-tag big" :class="deployClass(deployStatus)">
+          <i></i>{{ deployStatusText }}
+        </span>
+        <button
+          ref="deployBtn"
+          type="button"
+          class="btn btn-primary btn-sm"
+          :class="{ 'is-loading': deploying }"
+          :disabled="!canDeploy || deploying"
+          @click="handleDeploy"
+        >
+          <span v-if="deploying" class="mini-spinner"></span>
+          <AppIcon v-else :name="deployIcon" />
+          <span>{{ deploying ? '部署中…' : deployActionText }}</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="!loaded" @click="openDetail">
+          <AppIcon name="info" />应用详情
+        </button>
+      </div>
+    </header>
+
+    <div class="ws-body">
+      <!-- 左：对话 -->
+      <section class="chat-panel">
+        <div id="chat-message-list" class="msg-list" @scroll.passive="onChatScroll">
+          <template v-if="messages.length || generating">
+            <div class="day-divider"><span>今天 · 和 LULU 一起创作</span></div>
+          </template>
+
+          <div v-if="!messages.length && !generating" class="conversation-empty">
+            <img :src="mascotAvatar" alt="LULU" />
+            <h3>和 LULU 一起创作吧</h3>
+            <p>描述你想创建或优化的网站，LULU 会一步步陪你完成。</p>
+          </div>
+
+          <template v-for="msg in messages" :key="msg.id">
+            <!-- 用户消息 -->
+            <div v-if="msg.role === 'user'" class="msg-row user">
+              <div class="bubble bubble-user">
+                <span class="bubble-label">{{ userBubbleLabel(msg) }}</span>{{ msg.content }}
+              </div>
+              <div class="avatar avatar-me">{{ meChar }}</div>
+            </div>
+
+            <!-- AI 消息 -->
+            <div v-else class="msg-row ai">
+              <div class="avatar avatar-ai"><img :src="mascotAvatar" alt="LULU" /></div>
+              <div class="msg-stack">
+                <div class="bubble bubble-ai">
+                  <span v-if="generating && msg.id < 0" class="m-typing"><i></i><i></i><i></i></span>{{
+                    msg.content
+                  }}
+                </div>
+                <div v-if="showCodeCard(msg)" class="code-card">
+                  <div class="code-head">
+                    <div class="code-tabs">
+                      <span v-if="!fileNames.length" class="code-tab active">等待生成代码…</span>
+                      <button
+                        v-for="name in fileNames"
+                        :key="name"
+                        type="button"
+                        class="code-tab"
+                        :class="{ active: (activeFile || fileNames[0]) === name }"
+                        @click="selectFile(name)"
+                      >
+                        <i class="ft" :class="fileKind(name)"></i>{{ name }}
+                      </button>
+                    </div>
+                    <span class="code-state" :class="{ done: !generating }">
+                      <template v-if="generating">
+                        <span class="mini-spinner"></span>逐字生成中 · {{ formatCount(streamCodeLength) }} 字符
+                      </template>
+                      <template v-else>
+                        <AppIcon name="check" />生成完成 · {{ formatCount(streamCodeLength) }} 字符
+                      </template>
+                    </span>
+                  </div>
+                  <pre id="stream-code-box" class="code-body" @scroll.passive="onCodeScroll"><code v-html="highlightedCode"></code><span v-if="generating" class="code-caret"></span></pre>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <div class="composer-wrap">
+          <div v-if="errorText" class="error-banner">
+            <AppIcon name="info" /><span>{{ errorText }}</span>
+          </div>
+          <div class="composer sticker" :class="{ shake: composerShake }">
+            <label class="sr-only" for="chatInput">描述你想创建或优化的网站</label>
+            <textarea
+              id="chatInput"
+              v-model="input"
+              rows="2"
+              maxlength="2000"
+              :disabled="generating || !loaded"
+              placeholder="继续描述你想优化的地方，比如：再把价格字体放大一点…"
+              @keydown="onComposerKeydown"
+            ></textarea>
+            <div class="composer-bottom">
+              <span class="composer-hint">
+                <template v-if="generating">
+                  <span class="mini-spinner"></span>{{ stageText }}
+                </template>
+                <template v-else>
+                  <AppIcon name="spark" />Enter 发送 · Shift + Enter 换行
+                </template>
+              </span>
+              <button
+                type="button"
+                class="send-round"
+                :disabled="generating || !loaded || !input.trim()"
+                aria-label="发送消息"
+                @click="send()"
+              >
+                <AppIcon name="arrow-up" />
+              </button>
+            </div>
+          </div>
+          <p class="disclaimer">AI 生成内容可能存在偏差，请在使用前检查</p>
+        </div>
+      </section>
+
+      <!-- 右：实时预览 -->
+      <section class="preview-panel">
+        <div class="browser sticker">
+          <div class="browser-bar">
+            <div class="browser-dots"><i></i><i></i><i></i></div>
+            <div class="address-pill">
+              <AppIcon name="lock" />
+              {{ hasPreview ? 'your-app.preview / 实时预览' : '等待网站生成…' }}
+            </div>
+            <button
+              type="button"
+              class="browser-refresh"
+              :disabled="!hasPreview"
+              aria-label="刷新预览"
+              @click="refreshPreview"
+            >
+              <AppIcon name="refresh" />
+            </button>
+          </div>
+          <div class="browser-body" :class="{ 'has-frame': hasPreview }">
+            <div v-if="previewLoading" class="preview-loading">
+              <span class="mini-spinner"></span>正在加载预览…
+            </div>
+            <iframe
+              v-if="hasPreview"
+              :key="previewKey"
+              class="preview-frame"
+              :srcdoc="previewHtml"
+              sandbox="allow-scripts"
+              title="生成的网站预览"
+            />
+            <div v-else class="preview-placeholder">
+              <div class="preview-illustration">
+                <div class="illustration-browser">
+                  <span></span><span></span><span></span>
+                  <div><i></i><i></i><i></i></div>
+                </div>
+                <div class="illustration-spark"><AppIcon name="spark" /></div>
+              </div>
+              <h3>{{ generating ? '正在为你搭建网站' : '生成的网站会显示在这里' }}</h3>
+              <p>{{ generating ? stageText : '完成对话生成后，即可查看完整的网页效果' }}</p>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="deployStatus === 'DEPLOYED' && deployUrl" class="deploy-link-card sticker">
+          <span class="link-emoji"><AppIcon name="globe" /></span>
+          <div class="link-text">
+            <span class="link-label">恭喜！应用已上线</span>
+            <code>{{ deployUrl }}</code>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" @click="copyDeployUrl">
+            <AppIcon name="copy" />复制
+          </button>
+        </div>
+
+        <p class="preview-tip">
+          <img :src="mascotAvatar" alt="" />
+          <span>小提示：生成后点「立即部署」，就能生成一个可以分享给朋友的链接啦</span>
+        </p>
+      </section>
+    </div>
+
+    <a-modal v-model:open="detailVisible" title="应用详情" :footer="null" width="560px">
+      <div v-if="app" class="app-detail">
+        <dl class="meta-list">
+          <div>
+            <dt>应用名称</dt>
+            <dd>{{ app.appName }}</dd>
+          </div>
+          <div>
+            <dt>创建者</dt>
+            <dd>
+              <span class="detail-owner">
+                <span class="mini-ava">
+                  <img v-if="userStore.user?.userAvatar" :src="userStore.user.userAvatar" alt="" />
+                  <template v-else>{{ meChar }}</template>
+                </span>
+                {{ userStore.user?.userName || userStore.user?.userAccount || `用户 ${app.userId}` }}
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>生成模式</dt>
+            <dd>
+              <span class="type-pill" :class="app.codeGenType === 'multi' ? 'multi' : 'single'">
+                {{ modeText(app.codeGenType) }}
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>部署状态</dt>
+            <dd>
+              <span class="status-tag sm" :class="deployClass(deployStatus)">
+                <i></i>{{ deployStatusText }}
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>精选优先级</dt>
+            <dd>{{ app.priority ?? 0 }}</dd>
+          </div>
+          <div>
+            <dt>创建时间</dt>
+            <dd>{{ formatTime(app.createTime) }}</dd>
+          </div>
+          <div>
+            <dt>更新时间</dt>
+            <dd>{{ formatTime(app.updateTime) }}</dd>
+          </div>
+        </dl>
+        <div class="detail-actions">
+          <button type="button" class="btn btn-ghost btn-sm" @click="editApp">
+            <AppIcon name="edit" />修改
+          </button>
+          <button type="button" class="btn btn-pink btn-sm" @click="handleDeleteApp">
+            <AppIcon name="trash" />删除
+          </button>
+        </div>
+      </div>
+    </a-modal>
+
+    <a-modal
+      v-model:open="renameVisible"
+      title="修改应用名称"
+      :confirm-loading="renaming"
+      ok-text="保存"
+      cancel-text="取消"
+      @ok="submitRename"
+    >
+      <div class="field">
+        <span class="field-label">应用名称</span>
+        <span class="input-wrap">
+          <AppIcon name="edit" class="input-icon" />
+          <input
+            v-model="renameValue"
+            class="input"
+            maxlength="256"
+            placeholder="请输入应用名称"
+            :disabled="renaming"
+            @keydown.enter.prevent="submitRename"
+          />
+        </span>
+        <span class="field-hint">还能输入 {{ 256 - renameValue.length }} 个字符</span>
+      </div>
+    </a-modal>
   </div>
 </template>
-
-<style scoped>
-.chat-page {
-  padding: 16px 0;
-}
-.chat-card {
-  min-height: 70vh;
-}
-.chat-title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.deploy-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  background: #f6ffed;
-  border: 1px solid #b7eb8f;
-  border-radius: 6px;
-}
-.deploy-label {
-  color: rgba(0, 0, 0, 0.65);
-  font-size: 13px;
-}
-.deploy-link {
-  word-break: break-all;
-}
-.deploy-alert {
-  margin-bottom: 12px;
-}
-.chat-body {
-  display: grid;
-  grid-template-columns: minmax(320px, 5fr) minmax(360px, 6fr);
-  gap: 16px;
-}
-.chat-left {
-  display: flex;
-  flex-direction: column;
-  min-height: 60vh;
-}
-.message-list {
-  flex: 1;
-  overflow-y: auto;
-  max-height: 48vh;
-  padding: 12px;
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
-  background: #fafafa;
-}
-.empty-hint {
-  color: #999;
-  text-align: center;
-  padding: 32px 12px;
-  line-height: 1.6;
-}
-.message-item {
-  margin-bottom: 12px;
-  display: flex;
-  flex-direction: column;
-}
-.message-item.user {
-  align-items: flex-end;
-}
-.message-role {
-  font-size: 12px;
-  color: #999;
-  margin-bottom: 4px;
-}
-.message-content {
-  max-width: 85%;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #fff;
-  border: 1px solid #eee;
-  white-space: pre-wrap;
-  word-break: break-word;
-  line-height: 1.5;
-}
-.message-item.user .message-content {
-  background: #1677ff;
-  color: #fff;
-  border-color: #1677ff;
-}
-.composer {
-  margin-top: 12px;
-}
-.composer-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 8px;
-}
-.stage-text {
-  color: rgba(0, 0, 0, 0.55);
-  font-size: 13px;
-}
-.gen-error {
-  margin-top: 8px;
-}
-.chat-right {
-  min-width: 0;
-}
-.code-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  color: rgba(0, 0, 0, 0.65);
-}
-.code-block {
-  margin: 0;
-  padding: 12px;
-  background: #1f1f1f;
-  color: #d4d4d4;
-  border-radius: 6px;
-  font-family: 'Fira Code', Consolas, Monaco, monospace;
-  font-size: 12px;
-  line-height: 1.6;
-  max-height: 52vh;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.code-placeholder {
-  color: #999;
-  font-size: 13px;
-  padding: 32px 12px;
-  text-align: center;
-}
-.preview-wrap {
-  border: 1px solid #f0f0f0;
-  border-radius: 6px;
-  overflow: hidden;
-}
-.preview-frame {
-  width: 100%;
-  height: 52vh;
-  border: none;
-  background: #fff;
-}
-@media (max-width: 900px) {
-  .chat-body {
-    grid-template-columns: 1fr;
-  }
-}
-</style>

@@ -170,12 +170,15 @@ function handleDelete() {
 
 <style scoped>
 .detail-page {
-  padding: 24px 0;
+  padding: 4px 0 20px;
 }
 
 .detail-card {
   max-width: 1100px;
   margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 10px 28px rgba(166, 112, 35, 0.08);
 }
 
 .mode-tag {
@@ -183,30 +186,31 @@ function handleDelete() {
 }
 
 .preview-wrap {
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
   overflow: hidden;
-  background: #fff;
+  border: 1px solid #f1e1c2;
+  border-radius: 14px;
+  background: #fffdf7;
 }
 
 .preview-frame {
+  display: block;
   width: 100%;
   height: 560px;
   border: none;
-  display: block;
 }
 
 .code-block {
+  max-height: 560px;
   margin: 0;
   padding: 16px;
-  background: #1f1f1f;
-  color: #d4d4d4;
-  border-radius: 6px;
-  font-family: 'Fira Code', Consolas, Monaco, monospace;
+  overflow: auto;
+  border: 1px solid #f0e0c0;
+  border-radius: 12px;
+  background: #fffdf7;
+  color: #3f2e18;
+  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.6;
-  max-height: 560px;
-  overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
 }

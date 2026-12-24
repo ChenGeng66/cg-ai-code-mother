@@ -7,6 +7,8 @@ declare module 'vue-router' {
     title?: string
     requiresAuth?: boolean
     requiresAdmin?: boolean
+    workspace?: boolean
+    fullBleed?: boolean
   }
 }
 
@@ -19,29 +21,27 @@ const router = createRouter({
       component: () => import('@/views/HomeView.vue'),
       meta: { title: '首页' },
     },
-    {
-      path: '/generate',
-      name: 'generate',
-      component: () => import('@/views/GenerateView.vue'),
-      meta: { title: '代码生成', requiresAuth: true },
-    },
-    {
-      path: '/app/generate',
-      name: 'appGenerate',
-      component: () => import('@/views/GenerateView.vue'),
-      meta: { title: '新建应用', requiresAuth: true },
-    },
-    {
-      path: '/app/list',
-      name: 'appList',
-      component: () => import('@/views/AppListView.vue'),
-      meta: { title: '我的应用', requiresAuth: true },
-    },
+    // 旧版 AI 生成链路入口已下线：统一回到平台化应用首页创建
+    { path: '/generate', redirect: '/' },
+    { path: '/app/generate', redirect: '/' },
+    { path: '/app/list', redirect: '/' },
     {
       path: '/app/chat/:id',
       name: 'appChat',
       component: () => import('@/views/AppChatView.vue'),
-      meta: { title: '应用对话', requiresAuth: true },
+      meta: { title: '应用对话', requiresAuth: true, workspace: true },
+    },
+    {
+      path: '/app/platform/:id',
+      name: 'platformAppDetail',
+      component: () => import('@/views/PlatformAppDetailView.vue'),
+      meta: { title: '应用详情', requiresAuth: true },
+    },
+    {
+      path: '/app/edit/:id',
+      name: 'appEdit',
+      component: () => import('@/views/AppEditView.vue'),
+      meta: { title: '编辑应用', requiresAuth: true },
     },
     {
       path: '/app/:id',
@@ -52,8 +52,14 @@ const router = createRouter({
     {
       path: '/about',
       name: 'about',
-      component: () => import('@/views/PlaceholderView.vue'),
+      component: () => import('@/views/AboutView.vue'),
       meta: { title: '关于' },
+    },
+    {
+      path: '/about/design',
+      name: 'styleGuide',
+      component: () => import('@/views/StyleGuideView.vue'),
+      meta: { title: '设计语言' },
     },
     {
       path: '/login',
@@ -72,6 +78,12 @@ const router = createRouter({
       name: 'profile',
       component: () => import('@/views/ProfileView.vue'),
       meta: { title: '个人资料', requiresAuth: true },
+    },
+    {
+      path: '/admin/app',
+      name: 'adminApp',
+      component: () => import('@/views/AdminAppView.vue'),
+      meta: { title: '应用管理', requiresAuth: true, requiresAdmin: true },
     },
     {
       path: '/admin/user',

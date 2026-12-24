@@ -27,6 +27,10 @@ public class AppInfoVO implements Serializable {
     private String deployUrl;
     private Integer priority;
     private Long userId;
+    /** 创建者昵称（列表/详情回填，便于前端展示作者信息） */
+    private String userName;
+    /** 创建者头像 URL（列表/详情回填，可为空） */
+    private String userAvatar;
     private LocalDateTime editTime;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

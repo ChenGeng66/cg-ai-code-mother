@@ -12,12 +12,14 @@ import com.cg.cgaicodemother.dto.AppCreateDTO;
 import com.cg.cgaicodemother.dto.AppQueryDTO;
 import com.cg.cgaicodemother.dto.AppUpdateDTO;
 import com.cg.cgaicodemother.entity.App;
+import com.cg.cgaicodemother.entity.User;
 import com.cg.cgaicodemother.enums.AppGenerationTypeEnum;
 import com.cg.cgaicodemother.enums.DeployStatusEnum;
 import com.cg.cgaicodemother.exception.BusinessException;
 import com.cg.cgaicodemother.exception.ErrorCode;
 import com.cg.cgaicodemother.exception.ThrowUtils;
 import com.cg.cgaicodemother.mapper.AppMapper;
+import com.cg.cgaicodemother.mapper.UserMapper;
 import com.cg.cgaicodemother.service.ai.AppCodeStorage;
 import com.cg.cgaicodemother.service.ai.AppDeployStorage;
 import com.cg.cgaicodemother.vo.AppFileVO;
@@ -29,6 +31,11 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 应用模块业务逻辑（用户端 + 管理端）。
@@ -55,17 +62,20 @@ public class AppManageService {
     private static final int DEPLOY_KEY_LENGTH = 6;
 
     private final AppMapper appMapper;
+    private final UserMapper userMapper;
     private final AppCodeStorage appCodeStorage;
     private final ChatMessageService chatMessageService;
     private final AppDeployStorage appDeployStorage;
     private final String deployPublicBaseUrl;
 
     public AppManageService(AppMapper appMapper,
+                            UserMapper userMapper,
                             AppCodeStorage appCodeStorage,
                             ChatMessageService chatMessageService,
                             AppDeployStorage appDeployStorage,
                             @Value("${deploy.public-base-url:http://localhost:8090}") String deployPublicBaseUrl) {
         this.appMapper = appMapper;
+        this.userMapper = userMapper;
         this.appCodeStorage = appCodeStorage;
         this.chatMessageService = chatMessageService;
         this.appDeployStorage = appDeployStorage;
@@ -293,8 +303,17 @@ public class AppManageService {
         }
     }
 
-    /** 实体 → VO：补充部署访问链接（仅已部署时由配置 + deployKey 运行时拼出，不入库） */
+    /** 实体 → VO：补充部署访问链接（仅已部署时由配置 + deployKey 运行时拼出，不入库）与创建者信息 */
     private AppInfoVO toInfoVO(App app) {
+        AppInfoVO vo = toBaseInfoVO(app);
+        if (vo != null) {
+            fillAuthors(List.of(vo));
+        }
+        return vo;
+    }
+
+    /** 实体 → VO（不含作者信息，供列表批量回填复用） */
+    private AppInfoVO toBaseInfoVO(App app) {
         AppInfoVO vo = AppInfoVO.from(app);
         if (vo != null && DeployStatusEnum.DEPLOYED.getCode().equals(vo.getDeployStatus())
                 && StrUtil.isNotBlank(vo.getDeployKey())) {
@@ -302,6 +321,29 @@ public class AppManageService {
             vo.setDeployUrl(base + "/" + vo.getDeployKey() + "/");
         }
         return vo;
+    }
+
+    /** 批量回填创建者昵称与头像（一次查库避免 N+1；已删除用户被逻辑删除过滤，保持为空） */
+    private void fillAuthors(List<AppInfoVO> vos) {
+        if (vos == null || vos.isEmpty()) {
+            return;
+        }
+        Set<Long> userIds = vos.stream()
+                .map(AppInfoVO::getUserId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (userIds.isEmpty()) {
+            return;
+        }
+        Map<Long, User> userMap = userMapper.selectBatchIds(userIds).stream()
+                .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
+        for (AppInfoVO vo : vos) {
+            User author = vo.getUserId() == null ? null : userMap.get(vo.getUserId());
+            if (author != null) {
+                vo.setUserName(author.getUserName());
+                vo.setUserAvatar(author.getUserAvatar());
+            }
+        }
     }
 
     /** 生成 6 位英文数字 deployKey，查重重试；唯一索引兜底并发 */
@@ -323,7 +365,8 @@ public class AppManageService {
     }
 
     private PageResult<AppInfoVO> toPageResult(Page<App> page) {
-        List<AppInfoVO> records = page.getRecords().stream().map(this::toInfoVO).toList();
+        List<AppInfoVO> records = page.getRecords().stream().map(this::toBaseInfoVO).toList();
+        fillAuthors(records);
         return new PageResult<>(page.getTotal(), records);
     }
 

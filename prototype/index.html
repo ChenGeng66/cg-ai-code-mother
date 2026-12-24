@@ -1,0 +1,1601 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>蜜糖贴纸风 · 应用原型</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<!-- ========== SVG 图标 & 涂鸦素材库 ========== -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+  <defs>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.6l2.7 6 6.5.6-5 4.4 1.5 6.4L12 16.6 6.3 20l1.5-6.4-5-4.4 6.5-.6z" fill="currentColor"/></symbol>
+    <symbol id="i-star-line" viewBox="0 0 24 24"><path d="M12 3l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.8 6.4 20.1 7.8 13.8 3 9.5l6.4-.6z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 1.6c.8 5.5 3 7.7 8.5 8.5v1.8c-5.5.8-7.7 3-8.5 8.5h-1.8c-.8-5.5-3-7.7-8.5-8.5v-1.8c5.5-.8 7.7-3 8.5-8.5z" fill="currentColor"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.6S3.4 15.4 3.4 9.2A4.7 4.7 0 0 1 12 6.3a4.7 4.7 0 0 1 8.6 2.9c0 6.2-8.6 11.4-8.6 11.4z" fill="currentColor"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M9.4 18.1a2.7 2.7 0 1 1-2.2-2.6V5.4l11.4-2.2v11.2a2.7 2.7 0 1 1-2.2-2.6V7.2L9.4 8.8z" fill="currentColor"/></symbol>
+    <symbol id="i-flower" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="12" cy="6" r="3.7"/><circle cx="17.8" cy="10.2" r="3.7"/><circle cx="15.6" cy="17" r="3.7"/><circle cx="8.4" cy="17" r="3.7"/><circle cx="6.2" cy="10.2" r="3.7"/></g><circle cx="12" cy="12" r="3.1" fill="#fffdf7"/></symbol>
+    <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-arrow-l" viewBox="0 0 24 24"><path d="M20 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.4" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-magic" viewBox="0 0 24 24"><path d="M4 20l10.5-10.5M13 4.5l1.2 2.8 2.8 1.2-2.8 1.2L13 12.5l-1.2-2.8L9 8.5l2.8-1.2zM19 13.5l.7 1.6 1.6.7-1.6.7L19 18l-.7-1.5-1.6-.7 1.6-.7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="3.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M16 8V6.2A2.2 2.2 0 0 0 13.8 4H6.2A2.2 2.2 0 0 0 4 6.2v7.6A2.2 2.2 0 0 0 6.2 16H8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-.7 4.6M20 4.5V11h-6.2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1zM14.5 6.5l3 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M8 10V7.6a4 4 0 0 1 8 0V10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M4.5 20c1-3.6 4-5.4 7.5-5.4s6.5 1.8 7.5 5.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8.2a1 1 0 0 1-1 1h-4.4v-5.2H9.4v5.2H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 11v5.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="7.6" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l.8 12.2a1 1 0 0 0 1 .8h7.4a1 1 0 0 0 1-.8L18.5 7M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M14 4c3 0 6 3 6 6l-4.2 4.2-2-2L14 4zM13.8 12.2l-2-2L7 11l-2-2 4.3-1.5M11.8 14.2L11 19l-2-2 1.5-4.3M6 15l3 3M4.5 19.5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 6L3 12l5.5 6M15.5 6L21 12l-5.5 6M13.5 4l-3 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="13" y="4" width="7" height="7" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="4" y="13" width="7" height="7" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="13" y="13" width="7" height="7" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-1.8 0-1.7-1.2-1.9-1.2-3 0-.8.7-1.4 1.6-1.4h2A5 5 0 0 0 21 10c0-4-4-7-9-7z" fill="none" stroke="currentColor" stroke-width="2.1"/><circle cx="7.6" cy="11" r="1.3" fill="currentColor"/><circle cx="10.4" cy="7.4" r="1.3" fill="currentColor"/><circle cx="15" cy="7.6" r="1.3" fill="currentColor"/></symbol>
+    <symbol id="i-msg" viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.4 3.4c-.6.5-1.6.1-1.6-.7z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="9" cy="10" r="1.1" fill="currentColor"/><circle cx="12.5" cy="10" r="1.1" fill="currentColor"/><circle cx="16" cy="10" r="1.1" fill="currentColor"/></symbol>
+    <symbol id="i-star-face" viewBox="0 0 24 24"><path d="M12 2.4l2.8 6.2 6.7.6-5 4.5 1.5 6.6L12 16.9 6 20.3l1.5-6.6-5-4.5 6.7-.6z" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
+<!-- ========== 顶部导航 ========== -->
+<header class="topbar" id="topbar">
+  <div class="topbar-inner">
+    <a class="brand" data-go="home" href="javascript:void(0)" aria-label="回到首页">
+      <span class="brand-badge">
+        <img src="assets/mascot-avatar.jpg" alt="LULU 头像" />
+        <i class="brand-spark"><svg><use href="#i-spark"/></svg></i>
+      </span>
+      <span class="brand-text">
+        <b>AI 代码生成平台</b>
+        <small>CAPY LULU · 创作小屋</small>
+      </span>
+    </a>
+
+    <nav class="main-nav" aria-label="主导航">
+      <button class="nav-pill" data-nav="home" data-go="home"><svg><use href="#i-home"/></svg>首页</button>
+      <button class="nav-pill" data-nav="about" data-go="about"><svg><use href="#i-heart"/></svg>关于</button>
+      <button class="nav-pill" data-nav="admin-app" data-go="admin-app"><svg><use href="#i-grid"/></svg>应用管理</button>
+      <button class="nav-pill" data-nav="admin-user" data-go="admin-user"><svg><use href="#i-user"/></svg>用户管理</button>
+    </nav>
+
+    <div class="topbar-right">
+      <button class="user-chip" id="userChip" data-go="profile">
+        <span class="user-avatar"><img src="assets/mascot-avatar.jpg" alt="" /></span>
+        <span class="user-chip-name">大帅噜</span>
+        <span class="role-tag">管理员</span>
+      </button>
+      <div class="guest-actions" id="guestActions">
+        <button class="btn btn-ghost btn-sm" data-go="login">登录</button>
+        <button class="btn btn-primary btn-sm" data-go="register">注册</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="stage">
+
+<!-- ======================= 首页 ======================= -->
+<section class="screen active" id="screen-home" data-screen="home">
+  <div class="hero">
+    <!-- 漂浮涂鸦 -->
+    <svg class="doodle float-a c-honey" style="left:3%;top:12%;width:34px" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+    <svg class="doodle float-b c-pink" style="left:46%;top:7%;width:26px" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+    <svg class="doodle float-c c-gold" style="left:40%;top:78%;width:22px" viewBox="0 0 24 24"><use href="#i-spark"/></svg>
+    <svg class="doodle float-b c-blue" style="left:5%;bottom:12%;width:34px" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+    <svg class="doodle float-a c-honey" style="left:52%;bottom:8%;width:28px" viewBox="0 0 24 24"><use href="#i-flower"/></svg>
+
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <div class="eyebrow sticker-tag">
+          <svg><use href="#i-spark"/></svg>
+          一句话 · 把想法变成网站
+          <svg><use href="#i-spark"/></svg>
+        </div>
+
+        <h1 class="hero-title" aria-label="一句话 呈所想">
+          <span class="ch c-orange" style="--r:-5deg">一</span>
+          <span class="ch c-honey" style="--r:3deg">句</span>
+          <span class="ch c-pink" style="--r:-2deg">话</span>
+          <span class="hero-face"><img src="assets/mascot-avatar.jpg" alt="LULU" /></span>
+          <span class="ch c-blue" style="--r:4deg">呈</span>
+          <span class="ch c-orange" style="--r:-3deg">所</span>
+          <span class="ch c-pink" style="--r:5deg">想</span>
+        </h1>
+        <p class="hero-sub">
+          和 LULU 聊聊天，<span class="marker">轻松创建应用和网站</span>
+        </p>
+
+        <div class="prompt-card sticker">
+          <span class="tape tape-left"></span>
+          <span class="tape tape-right tape-blue"></span>
+          <label class="sr-only" for="heroPrompt">描述你想创建的网站</label>
+          <textarea id="heroPrompt" class="prompt-input" rows="3" maxlength="2000"
+            placeholder="描述你想创建的网站，比如：一个奶油色的甜品店官网，带菜单和在线预约…"></textarea>
+          <div class="prompt-toolbar">
+            <div class="prompt-tools">
+              <button type="button" class="tool-chip" data-toast="当前版本暂不支持上传附件，先用文字告诉我吧">
+                <svg><use href="#i-upload"/></svg>上传
+              </button>
+              <button type="button" class="tool-chip" data-toast="把想法写得更具体一点，LULU 会帮你生成得更准">
+                <svg><use href="#i-magic"/></svg>帮我优化
+              </button>
+            </div>
+            <span class="prompt-count"><b id="heroCount">0</b> / 2000</span>
+            <button type="button" class="send-round" id="heroSend" aria-label="生成应用">
+              <svg><use href="#i-arrow-up"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="example-row">
+          <span class="example-label">试试这些</span>
+          <button class="example-chip ex-pink" data-fill="请创建一个波普风潮牌电商页面，撞色大胆、界面精致、响应式布局，并包含完整可交互的购物车功能。">波普风电商页面</button>
+          <button class="example-chip ex-blue" data-fill="请创建一个温暖治愈的甜品店官网，包含招牌菜单、营业时间和在线预约表单，界面精致、响应式布局。">甜品店官网</button>
+          <button class="example-chip ex-honey" data-fill="请创建一个电商运营后台，包含数据概览、订单列表和商品管理，界面精致、响应式布局。">电商运营后台</button>
+          <button class="example-chip ex-cream" data-fill="请创建一个暗黑风话题社区，支持帖子发布与评论区互动，界面精致、响应式布局。">暗黑话题社区</button>
+        </div>
+      </div>
+
+      <!-- 右侧主视觉：保留卡通形象 -->
+      <div class="hero-art">
+        <div class="art-blob"></div>
+        <div class="art-ring"></div>
+
+        <div class="mascot-card">
+          <span class="tape"></span>
+          <img src="assets/mascot.jpg" alt="LULU 张开双手的卡通形象" />
+          <span class="mascot-caption">LULU · 你的创作搭子</span>
+        </div>
+
+        <div class="speech-bubble">
+          <span class="bubble-kicker">嗨，我是 LULU</span>
+          今天想做什么网站？<br /><b>说一句话，我帮你实现！</b>
+        </div>
+
+        <div class="spin-badge" aria-hidden="true">
+          <svg viewBox="0 0 120 120">
+            <defs><path id="badgeCircle" d="M60,60 m-44,0 a44,44 0 1,1 88,0 a44,44 0 1,1 -88,0"/></defs>
+            <text><textPath href="#badgeCircle" startOffset="0%">CAPY LULU · 一句话呈所想 · 灵感制造机 · </textPath></text>
+          </svg>
+          <span class="spin-badge-core"><svg><use href="#i-spark"/></svg></span>
+        </div>
+
+        <svg class="doodle float-a c-orange art-d1" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+        <svg class="doodle float-c c-pink art-d2" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+        <svg class="doodle float-b c-blue art-d3" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+        <svg class="doodle float-b c-honey art-d4" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+        <svg class="doodle float-a c-pink art-d5" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+        <span class="doodle hand-cut art-cut">CUT!</span>
+      </div>
+    </div>
+    <div class="scallop scallop-down"></div>
+  </div>
+
+  <!-- 我的作品 -->
+  <section class="works">
+    <div class="section-head">
+      <div class="section-title-group">
+        <h2 class="section-title">我的作品<span class="count-bubble">6</span></h2>
+        <p class="section-sub">继续打磨你的每一个想法，它们都在慢慢长大</p>
+      </div>
+      <div class="search-pill">
+        <svg><use href="#i-search"/></svg>
+        <input type="text" placeholder="搜索我的应用" aria-label="搜索我的应用" />
+        <button type="button" data-toast="已按关键词搜索（原型演示）">搜一下</button>
+      </div>
+    </div>
+
+    <div class="app-grid">
+      <article class="app-card sticker" data-go="chat" role="button" tabindex="0">
+        <div class="app-cover cover-bakery">
+          <div class="mini-site">
+            <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+            <div class="ms-hero">
+              <div class="ms-copy"><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="ms-btn"></i></div>
+              <div class="ms-pic"><span class="ms-roll"></span></div>
+            </div>
+            <div class="ms-row"><i></i><i></i><i></i></div>
+          </div>
+          <span class="status-tag deployed"><i></i>已部署</span>
+          <span class="cover-sticker cs-honey">NEW</span>
+        </div>
+        <div class="app-body">
+          <h3>奶油烘焙小店</h3>
+          <p class="app-time"><svg><use href="#i-clock"/></svg>3 天前创建</p>
+          <div class="app-foot">
+            <span class="type-pill multi">多文件</span>
+            <span class="go-link">继续创作<svg><use href="#i-arrow-r"/></svg></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="app-card sticker" data-go="chat" role="button" tabindex="0">
+        <div class="app-cover cover-pop">
+          <div class="mini-site">
+            <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+            <div class="ms-pop-hero">
+              <span class="ms-pop-word">POP!</span>
+              <span class="ms-pop-badge">SALE</span>
+            </div>
+            <div class="ms-row"><i></i><i></i><i></i></div>
+          </div>
+          <span class="status-tag deployed"><i></i>已部署</span>
+        </div>
+        <div class="app-body">
+          <h3>波普潮牌商店</h3>
+          <p class="app-time"><svg><use href="#i-clock"/></svg>5 天前创建</p>
+          <div class="app-foot">
+            <span class="type-pill single">单文件</span>
+            <span class="go-link">继续创作<svg><use href="#i-arrow-r"/></svg></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="app-card sticker" data-go="chat" role="button" tabindex="0">
+        <div class="app-cover cover-journal">
+          <div class="mini-site">
+            <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+            <div class="ms-journal">
+              <div class="ms-journal-left"><i class="j1"></i><i class="j2"></i><i class="j3"></i></div>
+              <div class="ms-journal-right"><span class="j-sun"></span><span class="j-hill"></span></div>
+            </div>
+            <div class="ms-row"><i></i><i></i><i></i></div>
+          </div>
+          <span class="status-tag deploying"><i></i>部署中</span>
+        </div>
+        <div class="app-body">
+          <h3>周末旅行手账</h3>
+          <p class="app-time"><svg><use href="#i-clock"/></svg>今天创建</p>
+          <div class="app-foot">
+            <span class="type-pill multi">多文件</span>
+            <span class="go-link">继续创作<svg><use href="#i-arrow-r"/></svg></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="app-card sticker" data-go="chat" role="button" tabindex="0">
+        <div class="app-cover cover-radio">
+          <div class="mini-site">
+            <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+            <div class="ms-radio">
+              <span class="ms-radio-title">深夜电台</span>
+              <div class="ms-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <span class="ms-radio-play"><svg><use href="#i-note"/></svg></span>
+            </div>
+          </div>
+          <span class="status-tag notyet"><i></i>未部署</span>
+        </div>
+        <div class="app-body">
+          <h3>深夜情绪电台</h3>
+          <p class="app-time"><svg><use href="#i-clock"/></svg>昨天创建</p>
+          <div class="app-foot">
+            <span class="type-pill single">单文件</span>
+            <span class="go-link">继续创作<svg><use href="#i-arrow-r"/></svg></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="app-card sticker" data-go="chat" role="button" tabindex="0">
+        <div class="app-cover cover-tea">
+          <div class="mini-site">
+            <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+            <div class="ms-tea">
+              <div class="ms-tea-copy"><i class="t1"></i><i class="t2"></i><span class="ms-btn tea"></span></div>
+              <div class="ms-cup"><span class="ms-straw"></span><span class="ms-pearls"><i></i><i></i><i></i></span></div>
+            </div>
+            <div class="ms-row"><i></i><i></i><i></i></div>
+          </div>
+          <span class="status-tag deployed"><i></i>已部署</span>
+        </div>
+        <div class="app-body">
+          <h3>芋泥奶茶点单台</h3>
+          <p class="app-time"><svg><use href="#i-clock"/></svg>6 天前创建</p>
+          <div class="app-foot">
+            <span class="type-pill multi">多文件</span>
+            <span class="go-link">继续创作<svg><use href="#i-arrow-r"/></svg></span>
+          </div>
+        </div>
+      </article>
+
+      <article class="app-card sticker" data-go="chat" role="button" tabindex="0">
+        <div class="app-cover cover-book">
+          <div class="mini-site">
+            <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+            <div class="ms-book">
+              <div class="ms-book-cover"><span>BOOK</span><i></i></div>
+              <div class="ms-book-lines"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="ms-btn blue"></i></div>
+            </div>
+          </div>
+          <span class="status-tag notyet"><i></i>未部署</span>
+        </div>
+        <div class="app-body">
+          <h3>森林读书会</h3>
+          <p class="app-time"><svg><use href="#i-clock"/></svg>1 周前创建</p>
+          <div class="app-foot">
+            <span class="type-pill single">单文件</span>
+            <span class="go-link">继续创作<svg><use href="#i-arrow-r"/></svg></span>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div class="pager">
+      <button class="pager-btn" data-toast="已经是第一页啦"><svg><use href="#i-arrow-l"/></svg></button>
+      <button class="pager-btn active">1</button>
+      <button class="pager-btn" data-toast="第 2 页（原型演示）">2</button>
+      <button class="pager-btn" data-toast="已切到第 2 页（原型演示）"><svg><use href="#i-arrow-r"/></svg></button>
+      <span class="pager-tip">共 6 个作品 · 每页 6 个</span>
+    </div>
+  </section>
+
+  <!-- 精选案例 -->
+  <section class="works works-featured">
+    <div class="scallop scallop-up gold"></div>
+    <div class="works-featured-inner">
+      <div class="section-head">
+        <div class="section-title-group">
+          <h2 class="section-title">精选案例<span class="count-bubble pink">3</span></h2>
+          <p class="section-sub">发现社区里的好想法与好设计，点开就能直接体验</p>
+        </div>
+        <div class="search-pill">
+          <svg><use href="#i-search"/></svg>
+          <input type="text" placeholder="搜索精选应用" aria-label="搜索精选应用" />
+          <button type="button" data-toast="已按关键词搜索（原型演示）">搜一下</button>
+        </div>
+      </div>
+
+      <div class="app-grid">
+        <article class="app-card sticker featured-card" data-go="detail" role="button" tabindex="0">
+          <div class="app-cover cover-bakery">
+            <div class="mini-site">
+              <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+              <div class="ms-hero">
+                <div class="ms-copy"><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="ms-btn"></i></div>
+                <div class="ms-pic"><span class="ms-roll"></span></div>
+              </div>
+              <div class="ms-row"><i></i><i></i><i></i></div>
+            </div>
+            <span class="featured-ribbon"><svg><use href="#i-star"/></svg>精选</span>
+          </div>
+          <div class="app-body">
+            <h3>奶油烘焙小店</h3>
+            <p class="app-time"><svg><use href="#i-clock"/></svg>3 天前发布</p>
+            <div class="app-foot">
+              <span class="type-pill gold">应用案例</span>
+              <span class="go-link">查看效果<svg><use href="#i-arrow-r"/></svg></span>
+            </div>
+          </div>
+        </article>
+
+        <article class="app-card sticker featured-card" data-go="detail" role="button" tabindex="0">
+          <div class="app-cover cover-pop">
+            <div class="mini-site">
+              <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+              <div class="ms-pop-hero">
+                <span class="ms-pop-word">POP!</span>
+                <span class="ms-pop-badge">SALE</span>
+              </div>
+              <div class="ms-row"><i></i><i></i><i></i></div>
+            </div>
+            <span class="featured-ribbon"><svg><use href="#i-star"/></svg>精选</span>
+          </div>
+          <div class="app-body">
+            <h3>波普潮牌商店</h3>
+            <p class="app-time"><svg><use href="#i-clock"/></svg>5 天前发布</p>
+            <div class="app-foot">
+              <span class="type-pill gold">应用案例</span>
+              <span class="go-link">查看效果<svg><use href="#i-arrow-r"/></svg></span>
+            </div>
+          </div>
+        </article>
+
+        <article class="app-card sticker featured-card" data-go="detail" role="button" tabindex="0">
+          <div class="app-cover cover-journal">
+            <div class="mini-site">
+              <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+              <div class="ms-journal">
+                <div class="ms-journal-left"><i class="j1"></i><i class="j2"></i><i class="j3"></i></div>
+                <div class="ms-journal-right"><span class="j-sun"></span><span class="j-hill"></span></div>
+              </div>
+              <div class="ms-row"><i></i><i></i><i></i></div>
+            </div>
+            <span class="featured-ribbon"><svg><use href="#i-star"/></svg>精选</span>
+          </div>
+          <div class="app-body">
+            <h3>周末旅行手账</h3>
+            <p class="app-time"><svg><use href="#i-clock"/></svg>今天发布</p>
+            <div class="app-foot">
+              <span class="type-pill gold">应用案例</span>
+              <span class="go-link">查看效果<svg><use href="#i-arrow-r"/></svg></span>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="pager">
+        <button class="pager-btn active">1</button>
+        <button class="pager-btn" data-toast="第 2 页（原型演示）">2</button>
+        <button class="pager-btn" data-toast="已切到第 2 页（原型演示）"><svg><use href="#i-arrow-r"/></svg></button>
+        <span class="pager-tip">共 6 个精选 · 每页 3 个</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 首页页脚 -->
+  <footer class="home-footer">
+    <div class="footer-doodles">
+      <svg class="doodle float-a c-honey" style="left:8%;top:22%;width:30px" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+      <svg class="doodle float-b c-pink" style="left:20%;bottom:20%;width:24px" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+      <svg class="doodle float-c c-blue" style="right:10%;top:24%;width:30px" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+      <svg class="doodle float-a c-honey" style="right:22%;bottom:22%;width:24px" viewBox="0 0 24 24"><use href="#i-spark"/></svg>
+    </div>
+    <div class="footer-inner">
+      <img class="footer-mascot" src="assets/mascot-avatar.jpg" alt="LULU" />
+      <p class="footer-slogan">用一句话，让想法成为现实</p>
+      <p class="footer-meta">Copyright © 2026 我是帅噜 · AI 代码生成平台</p>
+    </div>
+  </footer>
+</section>
+
+<!-- ======================= 登录 ======================= -->
+<section class="screen" id="screen-login" data-screen="login">
+  <div class="auth-wrap">
+    <svg class="doodle float-a c-honey" style="left:8%;top:16%;width:36px" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+    <svg class="doodle float-b c-pink" style="left:14%;bottom:14%;width:28px" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+    <svg class="doodle float-c c-blue" style="right:9%;top:20%;width:34px" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+    <svg class="doodle float-a c-orange" style="right:15%;bottom:15%;width:26px" viewBox="0 0 24 24"><use href="#i-spark"/></svg>
+
+    <div class="auth-card sticker">
+      <div class="auth-art">
+        <div class="auth-scallop"></div>
+        <span class="auth-badge">开始创作吧</span>
+        <div class="auth-art-photo">
+          <span class="tape"></span>
+          <img src="assets/mascot.jpg" alt="LULU 欢迎回来" />
+        </div>
+        <div class="auth-bubble">欢迎回来呀！<br />今天也要开心创作～</div>
+        <svg class="doodle float-b c-pink" style="right:12%;top:9%;width:26px;color:#ff9db2" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+        <svg class="doodle float-c c-blue" style="left:10%;bottom:9%;width:28px;color:#8dc4ff" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+      </div>
+
+      <div class="auth-form">
+        <h1 class="auth-title">登录</h1>
+        <p class="auth-sub">登录后继续你的创作、部署与分享</p>
+
+        <form id="loginForm" novalidate>
+          <label class="field">
+            <span class="field-label">账号</span>
+            <span class="input-wrap">
+              <svg class="input-icon"><use href="#i-user"/></svg>
+              <input class="input" id="loginAccount" type="text" placeholder="请输入账号" autocomplete="username" />
+            </span>
+          </label>
+          <label class="field">
+            <span class="field-label">密码</span>
+            <span class="input-wrap">
+              <svg class="input-icon"><use href="#i-lock"/></svg>
+              <input class="input" id="loginPassword" type="password" placeholder="请输入密码" autocomplete="current-password" />
+            </span>
+          </label>
+          <button class="btn btn-primary btn-lg btn-block" type="submit">登录，开始创作<svg><use href="#i-arrow-r"/></svg></button>
+        </form>
+
+        <div class="demo-tip">
+          <svg><use href="#i-info"/></svg>
+          演示账号 <b>admin</b> / <b>admin123</b>
+          <button type="button" id="fillDemo">一键填入</button>
+        </div>
+
+        <p class="auth-switch">还没有账号？<button class="link-btn" data-go="register">立即注册</button></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 注册 ======================= -->
+<section class="screen" id="screen-register" data-screen="register">
+  <div class="auth-wrap">
+    <svg class="doodle float-a c-honey" style="left:8%;top:15%;width:34px" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+    <svg class="doodle float-b c-pink" style="left:12%;bottom:16%;width:26px" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+    <svg class="doodle float-c c-orange" style="right:10%;top:18%;width:30px" viewBox="0 0 24 24"><use href="#i-spark"/></svg>
+    <svg class="doodle float-a c-blue" style="right:14%;bottom:14%;width:32px" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+
+    <div class="auth-card auth-card-register sticker">
+      <div class="auth-art auth-art-register">
+        <div class="auth-scallop"></div>
+        <span class="auth-badge blue">欢迎加入</span>
+        <div class="auth-art-photo">
+          <span class="tape tape-blue"></span>
+          <img src="assets/mascot.jpg" alt="LULU 欢迎新朋友" />
+        </div>
+        <div class="auth-bubble">新朋友你好！<br />一起把脑洞变成网站吧～</div>
+        <svg class="doodle float-b c-pink" style="left:10%;top:12%;width:28px;color:#ff9db2" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+        <svg class="doodle float-c c-blue" style="right:10%;bottom:10%;width:28px;color:#8dc4ff" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+      </div>
+
+      <div class="auth-form">
+        <h1 class="auth-title">注册</h1>
+        <p class="auth-sub">创建账号，把脑子里的好点子都做出来</p>
+
+        <form id="registerForm" novalidate>
+          <label class="field">
+            <span class="field-label">账号</span>
+            <span class="input-wrap">
+              <svg class="input-icon"><use href="#i-user"/></svg>
+              <input class="input" type="text" placeholder="4~32 位字母、数字或下划线" autocomplete="username" />
+            </span>
+          </label>
+          <label class="field">
+            <span class="field-label">密码</span>
+            <span class="input-wrap">
+              <svg class="input-icon"><use href="#i-lock"/></svg>
+              <input class="input" type="password" placeholder="8~32 位密码" autocomplete="new-password" />
+            </span>
+          </label>
+          <label class="field">
+            <span class="field-label">确认密码</span>
+            <span class="input-wrap">
+              <svg class="input-icon"><use href="#i-check"/></svg>
+              <input class="input" type="password" placeholder="再输入一次密码" autocomplete="new-password" />
+            </span>
+          </label>
+          <p class="field-hint">注册即代表同意做个友善又可爱的创作者</p>
+          <button class="btn btn-primary btn-lg btn-block" type="submit">注册，开启创作<svg><use href="#i-arrow-r"/></svg></button>
+        </form>
+
+        <p class="auth-switch">已经有账号了？<button class="link-btn" data-go="login">直接登录</button></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 应用对话工作台 ======================= -->
+<section class="screen screen-workspace" id="screen-chat" data-screen="chat">
+  <div class="workspace">
+    <header class="ws-header">
+      <button class="round-btn" data-go="home" aria-label="返回首页"><svg><use href="#i-arrow-l"/></svg></button>
+      <div class="ws-app">
+        <span class="ws-app-icon"><img src="assets/mascot-avatar.jpg" alt="" /></span>
+        <div class="ws-app-text">
+          <div class="ws-app-title">
+            <h1>奶油烘焙小店</h1>
+            <button class="mini-icon-btn" data-go="edit" aria-label="修改应用名称"><svg><use href="#i-edit"/></svg></button>
+          </div>
+          <span class="ws-app-meta"><b class="dot"></b>多文件网站 · 3 天前创建</span>
+        </div>
+      </div>
+      <div class="ws-actions">
+        <span class="status-tag big notyet" id="deployStatus"><i></i>未部署</span>
+        <button class="btn btn-primary btn-sm" id="deployBtn"><svg><use href="#i-rocket"/></svg><span>立即部署</span></button>
+        <button class="btn btn-ghost btn-sm" data-go="detail"><svg><use href="#i-info"/></svg>应用详情</button>
+      </div>
+    </header>
+
+    <div class="ws-body">
+      <!-- 左：对话 -->
+      <section class="chat-panel">
+        <div class="msg-list" id="msgList">
+          <div class="day-divider"><span>今天 · 和 LULU 一起创作</span></div>
+
+          <div class="msg-row user">
+            <div class="bubble bubble-user"><span class="bubble-label">我的需求</span>请创建一个日系奶油风烘焙店官网，要有招牌甜品展示、营业时间和在线预约表单，配色温暖治愈，界面精致。</div>
+            <div class="avatar avatar-me">噜</div>
+          </div>
+
+          <div class="msg-row ai">
+            <div class="avatar avatar-ai"><img src="assets/mascot-avatar.jpg" alt="LULU" /></div>
+            <div class="msg-stack">
+              <div class="bubble bubble-ai">
+                好呀！已经为你生成多文件网站，包含 <b>index.html</b>、<b>style.css</b>、<b>script.js</b>，有招牌甜品、营业时间和在线预约表单，右侧可以实时预览。
+              </div>
+              <div class="code-card">
+                <div class="code-head">
+                  <div class="code-tabs">
+                    <button class="code-tab active" data-file="index.html"><i class="ft html"></i>index.html</button>
+                    <button class="code-tab" data-file="style.css"><i class="ft css"></i>style.css</button>
+                    <button class="code-tab" data-file="script.js"><i class="ft js"></i>script.js</button>
+                  </div>
+                  <span class="code-state done"><svg><use href="#i-check"/></svg>生成完成 · 12,480 字符</span>
+                </div>
+                <pre class="code-body"><code id="codeView"></code></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="msg-row user">
+            <div class="bubble bubble-user"><span class="bubble-label">继续优化</span>把主视觉换成更暖的蜂蜜色，再给招牌甜品加一个「本周限定」的贴纸标签，按钮也圆润一点。</div>
+            <div class="avatar avatar-me">噜</div>
+          </div>
+
+          <div class="msg-row ai">
+            <div class="avatar avatar-ai"><img src="assets/mascot-avatar.jpg" alt="LULU" /></div>
+            <div class="msg-stack">
+              <div class="bubble bubble-ai">
+                收到！已经把主色换成蜂蜜奶油色系，加上了限定贴纸标签，按钮也改成了软乎乎的胶囊形状，右侧预览已经同步更新啦。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer sticker">
+            <label class="sr-only" for="chatInput">描述你想创建或优化的网站</label>
+            <textarea id="chatInput" rows="2" maxlength="2000" placeholder="继续描述你想优化的地方，比如：再把价格字体放大一点…"></textarea>
+            <div class="composer-bottom">
+              <span class="composer-hint" id="composerHint">
+                <svg><use href="#i-spark"/></svg>Enter 发送 · Shift + Enter 换行
+              </span>
+              <button class="send-round" id="chatSend" aria-label="发送消息"><svg><use href="#i-arrow-up"/></svg></button>
+            </div>
+          </div>
+          <p class="disclaimer">AI 生成内容可能存在偏差，请在使用前检查</p>
+        </div>
+      </section>
+
+      <!-- 右：实时预览 -->
+      <section class="preview-panel">
+        <div class="browser sticker">
+          <div class="browser-bar">
+            <div class="browser-dots"><i></i><i></i><i></i></div>
+            <div class="address-pill"><svg><use href="#i-lock"/></svg>your-app.preview / 实时预览</div>
+            <button class="browser-refresh" data-toast="预览已刷新" aria-label="刷新预览"><svg><use href="#i-refresh"/></svg></button>
+          </div>
+          <div class="browser-body" id="previewBody">
+            <div class="site bakery-site">
+              <header class="site-nav">
+                <div class="site-logo"><span class="logo-cake"></span>奶油烘焙小店</div>
+                <nav class="site-menu"><span>招牌甜品</span><span>关于小店</span><span class="site-menu-btn">立即预约</span></nav>
+              </header>
+              <div class="site-hero">
+                <div class="site-hero-copy">
+                  <span class="site-limited"><svg><use href="#i-spark"/></svg>本周限定 · 蜂蜜栗子卷</span>
+                  <h3>把今天的甜<br />装进奶油里</h3>
+                  <p>手作烘焙 · 每日现烤 · 低糖配方</p>
+                  <div class="site-cta">
+                    <span class="site-btn">看看菜单<svg><use href="#i-arrow-r"/></svg></span>
+                    <span class="site-btn ghost">在线预约</span>
+                  </div>
+                </div>
+                <div class="site-hero-art">
+                  <span class="hero-sun"></span>
+                  <span class="roll-cake"><i class="roll-top"></i></span>
+                  <span class="cake-plate"></span>
+                  <span class="art-tag tag-a">100% 手作</span>
+                  <span class="art-tag tag-b"><svg><use href="#i-heart"/></svg></span>
+                </div>
+              </div>
+              <div class="site-products">
+                <div class="prod">
+                  <span class="prod-pic p1"><i></i></span>
+                  <div class="prod-text"><b>蜂蜜栗子卷</b><small>本周限定</small></div>
+                  <span class="prod-price">¥28</span>
+                </div>
+                <div class="prod">
+                  <span class="prod-pic p2"><i></i></span>
+                  <div class="prod-text"><b>草莓奶油杯</b><small>人气 No.1</small></div>
+                  <span class="prod-price">¥22</span>
+                </div>
+                <div class="prod">
+                  <span class="prod-pic p3"><i></i></span>
+                  <div class="prod-text"><b>海盐黄油可颂</b><small>每日现烤</small></div>
+                  <span class="prod-price">¥16</span>
+                </div>
+              </div>
+              <div class="site-book">
+                <div class="site-book-copy">
+                  <b>来店里坐坐吧</b>
+                  <span>本周限定每日限量 20 份，提前预约为你留一份。</span>
+                </div>
+                <span class="site-btn">立即预约<svg><use href="#i-arrow-r"/></svg></span>
+              </div>
+              <div class="site-foot">
+                <span>每日 08:00 - 20:00</span><i></i><span>杭州市奶油路 12 号</span><i></i><span>可在线预约</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="deploy-link-card sticker" id="deployLinkCard" hidden>
+          <span class="link-emoji"><svg><use href="#i-globe"/></svg></span>
+          <div class="link-text">
+            <span class="link-label">恭喜！应用已上线</span>
+            <code>http://localhost:8090/IKlfpd/</code>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="copyLink"><svg><use href="#i-copy"/></svg>复制</button>
+        </div>
+
+        <p class="preview-tip">
+          <img src="assets/mascot-avatar.jpg" alt="" />
+          <span>小提示：生成后点「立即部署」，就能生成一个可以分享给朋友的链接啦</span>
+        </p>
+      </section>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 应用详情 ======================= -->
+<section class="screen" id="screen-detail" data-screen="detail">
+  <div class="page-narrow">
+    <div class="page-head">
+      <button class="round-btn" data-go="home" aria-label="返回"><svg><use href="#i-arrow-l"/></svg></button>
+      <div class="page-head-text">
+        <h1 class="page-title">应用详情</h1>
+      </div>
+      <span class="status-tag deployed big"><i></i>已部署</span>
+    </div>
+
+    <div class="detail-layout">
+      <div class="detail-main">
+        <div class="browser sticker">
+          <div class="browser-bar">
+            <div class="browser-dots"><i></i><i></i><i></i></div>
+            <div class="address-pill"><svg><use href="#i-globe"/></svg>http://localhost:8090/IKlfpd/</div>
+            <button class="browser-refresh" data-toast="预览已刷新" aria-label="刷新预览"><svg><use href="#i-refresh"/></svg></button>
+          </div>
+          <div class="browser-body detail-browser-body">
+            <div class="site bakery-site">
+              <header class="site-nav">
+                <div class="site-logo"><span class="logo-cake"></span>奶油烘焙小店</div>
+                <nav class="site-menu"><span>招牌甜品</span><span>关于小店</span><span class="site-menu-btn">立即预约</span></nav>
+              </header>
+              <div class="site-hero">
+                <div class="site-hero-copy">
+                  <span class="site-limited"><svg><use href="#i-spark"/></svg>本周限定 · 蜂蜜栗子卷</span>
+                  <h3>把今天的甜<br />装进奶油里</h3>
+                  <p>手作烘焙 · 每日现烤 · 低糖配方</p>
+                  <div class="site-cta">
+                    <span class="site-btn">看看菜单<svg><use href="#i-arrow-r"/></svg></span>
+                    <span class="site-btn ghost">在线预约</span>
+                  </div>
+                </div>
+                <div class="site-hero-art">
+                  <span class="hero-sun"></span>
+                  <span class="roll-cake"><i class="roll-top"></i></span>
+                  <span class="cake-plate"></span>
+                  <span class="art-tag tag-a">100% 手作</span>
+                  <span class="art-tag tag-b"><svg><use href="#i-heart"/></svg></span>
+                </div>
+              </div>
+              <div class="site-products">
+                <div class="prod">
+                  <span class="prod-pic p1"><i></i></span>
+                  <div class="prod-text"><b>蜂蜜栗子卷</b><small>本周限定</small></div>
+                  <span class="prod-price">¥28</span>
+                </div>
+                <div class="prod">
+                  <span class="prod-pic p2"><i></i></span>
+                  <div class="prod-text"><b>草莓奶油杯</b><small>人气 No.1</small></div>
+                  <span class="prod-price">¥22</span>
+                </div>
+                <div class="prod">
+                  <span class="prod-pic p3"><i></i></span>
+                  <div class="prod-text"><b>海盐黄油可颂</b><small>每日现烤</small></div>
+                  <span class="prod-price">¥16</span>
+                </div>
+              </div>
+              <div class="site-book">
+                <div class="site-book-copy">
+                  <b>来店里坐坐吧</b>
+                  <span>本周限定每日限量 20 份，提前预约为你留一份。</span>
+                </div>
+                <span class="site-btn">立即预约<svg><use href="#i-arrow-r"/></svg></span>
+              </div>
+              <div class="site-foot">
+                <span>每日 08:00 - 20:00</span><i></i><span>杭州市奶油路 12 号</span><i></i><span>可在线预约</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="detail-note sticker">
+          <img src="assets/mascot-avatar.jpg" alt="" />
+          <p><b>LULU 说：</b>这是应用部署后的真实页面效果，已经可以直接分享给朋友啦。</p>
+          <span class="tape tape-left tape-pink"></span>
+        </div>
+      </div>
+
+      <aside class="detail-side">
+        <div class="info-card sticker">
+          <span class="tape"></span>
+          <div class="featured-ribbon solo"><svg><use href="#i-star"/></svg>精选应用</div>
+          <div class="info-head">
+            <span class="info-icon"><img src="assets/mascot-avatar.jpg" alt="" /></span>
+            <div>
+              <h2>奶油烘焙小店</h2>
+              <p class="info-owner">所有者：大帅噜（ID 1）</p>
+            </div>
+          </div>
+          <p class="info-desc">日系奶油风烘焙店官网，包含招牌甜品展示、营业时间与在线预约表单，蜂蜜奶油色系，温暖治愈。</p>
+
+          <dl class="meta-list">
+            <div><dt>生成模式</dt><dd><span class="type-pill multi">多文件</span></dd></div>
+            <div><dt>部署状态</dt><dd><span class="status-tag deployed sm"><i></i>已部署</span></dd></div>
+            <div><dt>精选优先级</dt><dd class="meta-stars"><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg> 3</dd></div>
+            <div><dt>创建时间</dt><dd>2026-12-20 14:32</dd></div>
+            <div><dt>更新时间</dt><dd>2026-12-23 11:08</dd></div>
+          </dl>
+
+          <div class="link-box">
+            <span class="link-box-label">线上访问地址</span>
+            <div class="link-box-row">
+              <code>http://localhost:8090/IKlfpd/</code>
+              <button class="mini-icon-btn copy-mini" data-copy="http://localhost:8090/IKlfpd/" aria-label="复制链接"><svg><use href="#i-copy"/></svg></button>
+            </div>
+          </div>
+
+          <div class="info-actions">
+            <button class="btn btn-primary btn-block" data-go="chat"><svg><use href="#i-msg"/></svg>进入对话工作台</button>
+            <button class="btn btn-ghost btn-block" data-go="edit"><svg><use href="#i-edit"/></svg>编辑应用信息</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 编辑应用 ======================= -->
+<section class="screen" id="screen-edit" data-screen="edit">
+  <div class="page-narrow page-narrow-sm">
+    <div class="page-head">
+      <button class="round-btn" data-go="chat" aria-label="返回"><svg><use href="#i-arrow-l"/></svg></button>
+      <div class="page-head-text">
+        <h1 class="page-title">编辑应用信息</h1>
+        <p class="page-sub">管理员可修改应用名称、封面与精选优先级</p>
+      </div>
+      <span class="status-tag deployed big"><i></i>已部署</span>
+    </div>
+
+    <div class="edit-layout">
+      <div class="edit-card sticker">
+        <span class="tape tape-left"></span>
+        <span class="tape tape-right tape-blue"></span>
+
+        <div class="edit-cover-preview cover-bakery" id="editCoverPreview">
+          <div class="mini-site">
+            <div class="ms-nav"><i class="ms-dot"></i><span class="ms-links"><i></i><i></i><i></i></span></div>
+            <div class="ms-hero">
+              <div class="ms-copy"><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="ms-btn"></i></div>
+              <div class="ms-pic"><span class="ms-roll"></span></div>
+            </div>
+            <div class="ms-row"><i></i><i></i><i></i></div>
+          </div>
+          <span class="edit-cover-label">封面预览</span>
+        </div>
+
+        <form id="editForm" class="edit-form" novalidate>
+          <label class="field">
+            <span class="field-label">应用名称</span>
+            <span class="input-wrap">
+              <svg class="input-icon"><use href="#i-edit"/></svg>
+              <input class="input" id="editName" type="text" value="奶油烘焙小店" maxlength="60" />
+            </span>
+          </label>
+          <label class="field">
+            <span class="field-label">封面 URL <em class="field-optional">选填</em></span>
+            <span class="input-wrap">
+              <svg class="input-icon"><use href="#i-globe"/></svg>
+              <input class="input" id="editCover" type="url" placeholder="https://example.com/cover.jpg" />
+            </span>
+            <span class="field-hint">留空时使用应用名称首字生成彩色占位封面</span>
+          </label>
+          <label class="field">
+            <span class="field-label">精选优先级 <em class="field-optional">仅管理员 · 大于 0 即设为精选</em></span>
+            <div class="priority-row">
+              <button type="button" class="step-btn" id="prioMinus" aria-label="减少优先级">−</button>
+              <div class="priority-display"><svg><use href="#i-star"/></svg><span id="prioValue">3</span></div>
+              <button type="button" class="step-btn" id="prioPlus" aria-label="增加优先级">+</button>
+              <span class="priority-hint">数值越大，精选列表排得越靠前</span>
+            </div>
+          </label>
+
+          <div class="edit-actions">
+            <button type="submit" class="btn btn-primary btn-lg"><svg><use href="#i-check"/></svg>保存修改</button>
+            <button type="button" class="btn btn-ghost btn-lg" data-go="detail">取消</button>
+          </div>
+        </form>
+      </div>
+
+      <aside class="edit-side">
+        <div class="tip-card sticker pink">
+          <img src="assets/mascot.jpg" alt="LULU 小提示" />
+          <b>LULU 小提示</b>
+          <p>普通用户只能修改自己应用的名字；管理员还能设置封面和精选优先级，让好作品被更多人看到。</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 个人资料 ======================= -->
+<section class="screen" id="screen-profile" data-screen="profile">
+  <div class="page-narrow">
+    <div class="profile-card sticker">
+      <div class="profile-banner">
+        <span class="tape tape-left"></span>
+        <span class="tape tape-right tape-pink"></span>
+        <svg class="doodle float-a" style="left:8%;top:22%;width:30px;color:#fff3c4" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+        <svg class="doodle float-b" style="left:28%;bottom:18%;width:24px;color:#fff3c4" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+        <svg class="doodle float-c" style="right:9%;top:24%;width:32px;color:#fff3c4" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+        <svg class="doodle float-b" style="right:26%;bottom:16%;width:22px;color:#fff3c4" viewBox="0 0 24 24"><use href="#i-spark"/></svg>
+        <span class="banner-word">创作小天地</span>
+        <div class="scallop scallop-down cream"></div>
+      </div>
+
+      <div class="profile-head">
+        <div class="profile-avatar-wrap">
+          <div class="profile-avatar">
+            <img src="assets/mascot-avatar.jpg" alt="大帅噜的头像" />
+          </div>
+          <span class="avatar-sticker"><svg><use href="#i-spark"/></svg></span>
+        </div>
+        <div class="profile-meta">
+          <div class="profile-name-row">
+            <h1>大帅噜</h1>
+            <span class="role-tag gold big">管理员</span>
+          </div>
+          <p class="profile-account">账号：admin · 个人主页</p>
+          <div class="profile-upload">
+            <button class="btn btn-primary btn-sm" data-toast="选择一张图片作为新头像（原型演示）"><svg><use href="#i-upload"/></svg>上传头像</button>
+            <span class="upload-tip">支持 jpg / jpeg / png / webp / gif，不超过 2MB</span>
+          </div>
+        </div>
+        <div class="profile-sticker-note">
+          <span>今天也要</span><b>开心创作！</b>
+        </div>
+      </div>
+
+      <div class="profile-body">
+        <div class="profile-form-card">
+          <h2 class="card-title"><svg><use href="#i-edit"/></svg>基本资料</h2>
+          <form id="profileForm" novalidate>
+            <label class="field">
+              <span class="field-label">账号 <em class="field-optional">不可修改</em></span>
+              <span class="input-wrap">
+                <svg class="input-icon"><use href="#i-lock"/></svg>
+                <input class="input" type="text" value="admin" disabled />
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">昵称</span>
+              <span class="input-wrap">
+                <svg class="input-icon"><use href="#i-user"/></svg>
+                <input class="input" type="text" value="大帅噜" maxlength="256" />
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">个人简介</span>
+              <textarea class="textarea" rows="4" maxlength="512" placeholder="介绍一下自己吧">喜欢把奇奇怪怪的点子做成网站，正在收集全世界最可爱的页面。</textarea>
+              <span class="field-hint">最多 512 个字符</span>
+            </label>
+            <button class="btn btn-primary btn-lg" type="submit"><svg><use href="#i-check"/></svg>保存资料</button>
+          </form>
+        </div>
+
+        <aside class="profile-side">
+          <div class="sticker fact-card">
+            <h2 class="card-title"><svg><use href="#i-star"/></svg>账号小档案</h2>
+            <ul class="fact-list">
+              <li><span>用户 ID</span><b>1</b></li>
+              <li><span>角色</span><b class="gold-text">管理员</b></li>
+              <li><span>账号状态</span><b class="deployed-text">正常</b></li>
+              <li><span>加入时间</span><b>2026-12-18</b></li>
+            </ul>
+            <div class="fact-foot">
+              <img src="assets/mascot-avatar.jpg" alt="" />
+              <span>头像会显示在顶部导航和你的作品旁边</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 管理端 · 应用管理 ======================= -->
+<section class="screen" id="screen-admin-app" data-screen="admin-app">
+  <div class="page-wide">
+    <div class="page-head">
+      <span class="head-badge honey"><svg><use href="#i-grid"/></svg></span>
+      <div class="page-head-text">
+        <h1 class="page-title">应用管理</h1>
+        <p class="page-sub">管理平台上的所有应用、部署状态与精选推荐</p>
+      </div>
+      <div class="head-deco">
+        <img src="assets/mascot-avatar.jpg" alt="" />
+        <span class="speech-mini">一起把好应用挑出来！</span>
+      </div>
+    </div>
+
+    <div class="filter-card sticker">
+      <div class="filter-row">
+        <label class="mini-field w-id"><span>应用 ID</span><input class="input" type="text" placeholder="如 3" /></label>
+        <label class="mini-field grow"><span>应用名称</span><input class="input" type="text" placeholder="应用名称（精确匹配）" /></label>
+        <label class="mini-field w-id"><span>所有者 ID</span><input class="input" type="text" placeholder="如 1" /></label>
+        <label class="mini-field w-sm"><span>生成模式</span>
+          <select class="input select"><option>全部</option><option>单文件</option><option>多文件</option></select>
+        </label>
+        <label class="mini-field w-sm"><span>部署状态</span>
+          <select class="input select"><option>全部</option><option>未部署</option><option>部署中</option><option>已部署</option><option>部署失败</option></select>
+        </label>
+        <div class="filter-actions">
+          <button class="btn btn-primary btn-sm" data-toast="已按条件查询（原型演示）"><svg><use href="#i-search"/></svg>查询</button>
+          <button class="btn btn-ghost btn-sm" data-toast="筛选条件已重置">重置</button>
+          <button class="btn btn-text btn-sm" id="toggleAdvanced">高级筛选<svg><use href="#i-plus"/></svg></button>
+        </div>
+      </div>
+
+      <div class="filter-advanced" id="advancedFilter" hidden>
+        <div class="advanced-grid">
+          <label class="mini-field"><span>封面 URL</span><input class="input" type="text" placeholder="精确匹配封面地址" /></label>
+          <label class="mini-field"><span>初始提示词</span><input class="input" type="text" placeholder="精确匹配初始提示词" /></label>
+          <label class="mini-field"><span>部署标识</span><input class="input" type="text" placeholder="精确匹配 deployKey" /></label>
+          <label class="mini-field"><span>优先级</span><input class="input" type="text" placeholder="精确匹配优先级" /></label>
+          <label class="mini-field"><span>删除状态</span>
+            <select class="input select"><option>未删除</option><option>已删除</option><option>全部状态</option></select>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-card sticker">
+      <div class="table-scroll">
+        <table class="cute-table">
+          <thead>
+            <tr>
+              <th style="width:78px">ID</th>
+              <th>应用</th>
+              <th style="width:96px">模式</th>
+              <th style="width:88px">所有者</th>
+              <th style="width:120px">部署状态</th>
+              <th style="width:120px">优先级</th>
+              <th style="width:170px">更新时间</th>
+              <th style="width:236px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="id-num">3</span></td>
+              <td>
+                <div class="app-cell">
+                  <span class="table-cover cover-bakery"><i class="ms-dot"></i><span class="tc-bar"></span></span>
+                  <div>
+                    <button class="table-name" data-go="detail">奶油烘焙小店</button>
+                    <div class="table-tags"><span class="mini-featured"><svg><use href="#i-star"/></svg>精选 · 优先级 3</span></div>
+                  </div>
+                </div>
+              </td>
+              <td><span class="type-pill multi">多文件</span></td>
+              <td><span class="owner-chip">大帅噜</span></td>
+              <td><span class="status-tag deployed sm"><i></i>已部署</span></td>
+              <td>
+                <span class="prio-stars" aria-label="优先级 3">
+                  <svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg>
+                </span>
+              </td>
+              <td class="time-cell">2026-12-23 11:08</td>
+              <td>
+                <div class="row-actions">
+                  <button class="act-btn" data-go="detail" title="查看详情"><svg><use href="#i-eye"/></svg></button>
+                  <button class="act-btn" data-go="edit" title="编辑"><svg><use href="#i-edit"/></svg></button>
+                  <button class="act-btn warm" data-toast="已取消「奶油烘焙小店」的精选（原型演示）" title="取消精选"><svg><use href="#i-star"/></svg></button>
+                  <button class="act-btn danger" data-toast="确认下线部署后，线上链接将失效（原型演示）" title="下线"><svg><use href="#i-close"/></svg></button>
+                  <button class="act-btn danger" data-toast="删除后应用、代码、对话与部署链接都会失效（原型演示）" title="删除"><svg><use href="#i-trash"/></svg></button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><span class="id-num">2</span></td>
+              <td>
+                <div class="app-cell">
+                  <span class="table-cover cover-pop"><span class="tc-pop">POP</span></span>
+                  <div>
+                    <button class="table-name" data-go="detail">波普潮牌商店</button>
+                    <div class="table-tags"><span class="mini-featured"><svg><use href="#i-star"/></svg>精选 · 优先级 1</span></div>
+                  </div>
+                </div>
+              </td>
+              <td><span class="type-pill single">单文件</span></td>
+              <td><span class="owner-chip">小桃</span></td>
+              <td><span class="status-tag deployed sm"><i></i>已部署</span></td>
+              <td>
+                <span class="prio-stars">
+                  <svg><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg>
+                </span>
+              </td>
+              <td class="time-cell">2026-12-22 19:40</td>
+              <td>
+                <div class="row-actions">
+                  <button class="act-btn" data-go="detail" title="查看详情"><svg><use href="#i-eye"/></svg></button>
+                  <button class="act-btn" data-go="edit" title="编辑"><svg><use href="#i-edit"/></svg></button>
+                  <button class="act-btn warm" data-toast="已取消「波普潮牌商店」的精选（原型演示）" title="取消精选"><svg><use href="#i-star"/></svg></button>
+                  <button class="act-btn danger" data-toast="确认下线部署后，线上链接将失效（原型演示）" title="下线"><svg><use href="#i-close"/></svg></button>
+                  <button class="act-btn danger" data-toast="删除后应用、代码、对话与部署链接都会失效（原型演示）" title="删除"><svg><use href="#i-trash"/></svg></button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><span class="id-num">5</span></td>
+              <td>
+                <div class="app-cell">
+                  <span class="table-cover cover-journal"><span class="tc-bar blue"></span></span>
+                  <div>
+                    <button class="table-name" data-go="detail">周末旅行手账</button>
+                    <div class="table-tags"><span class="mini-muted">未设为精选</span></div>
+                  </div>
+                </div>
+              </td>
+              <td><span class="type-pill multi">多文件</span></td>
+              <td><span class="owner-chip">大帅噜</span></td>
+              <td><span class="status-tag deploying sm"><i></i>部署中</span></td>
+              <td>
+                <span class="prio-stars">
+                  <svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg>
+                </span>
+              </td>
+              <td class="time-cell">2026-12-23 14:52</td>
+              <td>
+                <div class="row-actions">
+                  <button class="act-btn" data-go="detail" title="查看详情"><svg><use href="#i-eye"/></svg></button>
+                  <button class="act-btn" data-go="edit" title="编辑"><svg><use href="#i-edit"/></svg></button>
+                  <button class="act-btn warm" data-toast="部署完成后才能设为精选（原型演示）" title="设为精选"><svg><use href="#i-star-line"/></svg></button>
+                  <button class="act-btn danger" data-toast="部署中，暂不能下线（原型演示）" title="下线"><svg><use href="#i-close"/></svg></button>
+                  <button class="act-btn danger" data-toast="删除后应用、代码、对话与部署链接都会失效（原型演示）" title="删除"><svg><use href="#i-trash"/></svg></button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><span class="id-num">6</span></td>
+              <td>
+                <div class="app-cell">
+                  <span class="table-cover cover-radio"><span class="tc-bar honey"></span></span>
+                  <div>
+                    <button class="table-name" data-go="detail">深夜情绪电台</button>
+                    <div class="table-tags"><span class="mini-muted">未设为精选</span></div>
+                  </div>
+                </div>
+              </td>
+              <td><span class="type-pill single">单文件</span></td>
+              <td><span class="owner-chip">阿橘</span></td>
+              <td><span class="status-tag notyet sm"><i></i>未部署</span></td>
+              <td>
+                <span class="prio-stars">
+                  <svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg>
+                </span>
+              </td>
+              <td class="time-cell">2026-12-22 22:17</td>
+              <td>
+                <div class="row-actions">
+                  <button class="act-btn" data-go="detail" title="查看详情"><svg><use href="#i-eye"/></svg></button>
+                  <button class="act-btn" data-go="edit" title="编辑"><svg><use href="#i-edit"/></svg></button>
+                  <button class="act-btn warm" data-toast="未部署的应用不能设为精选（原型演示）" title="设为精选"><svg><use href="#i-star-line"/></svg></button>
+                  <button class="act-btn danger" data-toast="该应用尚未部署，无需下线（原型演示）" title="下线"><svg><use href="#i-close"/></svg></button>
+                  <button class="act-btn danger" data-toast="删除后应用、代码、对话与部署链接都会失效（原型演示）" title="删除"><svg><use href="#i-trash"/></svg></button>
+                </div>
+              </td>
+            </tr>
+            <tr class="row-failed">
+              <td><span class="id-num">7</span></td>
+              <td>
+                <div class="app-cell">
+                  <span class="table-cover cover-tea"><span class="tc-bar blue"></span></span>
+                  <div>
+                    <button class="table-name" data-go="detail">芋泥奶茶点单台</button>
+                    <div class="table-tags"><span class="mini-muted">未设为精选</span></div>
+                  </div>
+                </div>
+              </td>
+              <td><span class="type-pill multi">多文件</span></td>
+              <td><span class="owner-chip">小桃</span></td>
+              <td><span class="status-tag failed sm"><i></i>部署失败</span></td>
+              <td>
+                <span class="prio-stars">
+                  <svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg>
+                </span>
+              </td>
+              <td class="time-cell">2026-12-21 16:30</td>
+              <td>
+                <div class="row-actions">
+                  <button class="act-btn" data-go="detail" title="查看详情"><svg><use href="#i-eye"/></svg></button>
+                  <button class="act-btn" data-go="edit" title="编辑"><svg><use href="#i-edit"/></svg></button>
+                  <button class="act-btn warm" data-toast="正在重试部署「芋泥奶茶点单台」（原型演示）" title="重新部署"><svg><use href="#i-refresh"/></svg></button>
+                  <button class="act-btn danger" data-toast="该应用未上线（原型演示）" title="下线"><svg><use href="#i-close"/></svg></button>
+                  <button class="act-btn danger" data-toast="删除后应用、代码、对话与部署链接都会失效（原型演示）" title="删除"><svg><use href="#i-trash"/></svg></button>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><span class="id-num">8</span></td>
+              <td>
+                <div class="app-cell">
+                  <span class="table-cover cover-book"><span class="tc-bar"></span></span>
+                  <div>
+                    <button class="table-name" data-go="detail">森林读书会</button>
+                    <div class="table-tags"><span class="mini-muted">未设为精选</span></div>
+                  </div>
+                </div>
+              </td>
+              <td><span class="type-pill single">单文件</span></td>
+              <td><span class="owner-chip">阿橘</span></td>
+              <td><span class="status-tag notyet sm"><i></i>未部署</span></td>
+              <td>
+                <span class="prio-stars">
+                  <svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg><svg class="off"><use href="#i-star"/></svg>
+                </span>
+              </td>
+              <td class="time-cell">2026-12-20 09:12</td>
+              <td>
+                <div class="row-actions">
+                  <button class="act-btn" data-go="detail" title="查看详情"><svg><use href="#i-eye"/></svg></button>
+                  <button class="act-btn" data-go="edit" title="编辑"><svg><use href="#i-edit"/></svg></button>
+                  <button class="act-btn warm" data-toast="未部署的应用不能设为精选（原型演示）" title="设为精选"><svg><use href="#i-star-line"/></svg></button>
+                  <button class="act-btn danger" data-toast="该应用尚未部署，无需下线（原型演示）" title="下线"><svg><use href="#i-close"/></svg></button>
+                  <button class="act-btn danger" data-toast="删除后应用、代码、对话与部署链接都会失效（原型演示）" title="删除"><svg><use href="#i-trash"/></svg></button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-foot">
+        <span class="table-total">共 <b>6</b> 条 · 每页 10 条</span>
+        <div class="pager">
+          <button class="pager-btn active">1</button>
+          <button class="pager-btn" data-toast="第 2 页（原型演示）">2</button>
+          <button class="pager-btn" data-toast="已切到第 2 页（原型演示）"><svg><use href="#i-arrow-r"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 管理端 · 用户管理 ======================= -->
+<section class="screen" id="screen-admin-user" data-screen="admin-user">
+  <div class="page-wide page-wide-md">
+    <div class="page-head">
+      <span class="head-badge pink"><svg><use href="#i-user"/></svg></span>
+      <div class="page-head-text">
+        <h1 class="page-title">用户管理</h1>
+        <p class="page-sub">查看平台成员、角色与注册信息，管理员账号不可被删除</p>
+      </div>
+      <div class="head-deco">
+        <img src="assets/mascot-avatar.jpg" alt="" />
+        <span class="speech-mini">每一位创作者都值得被善待～</span>
+      </div>
+    </div>
+
+    <div class="filter-card sticker">
+      <div class="filter-row">
+        <label class="mini-field grow"><span>搜索用户</span><input class="input" type="text" placeholder="搜索账号或昵称" /></label>
+        <label class="mini-field w-sm"><span>角色筛选</span>
+          <select class="input select"><option>全部角色</option><option>普通用户</option><option>管理员</option></select>
+        </label>
+        <div class="filter-actions">
+          <button class="btn btn-primary btn-sm" data-toast="已按条件查询（原型演示）"><svg><use href="#i-search"/></svg>查询</button>
+          <button class="btn btn-ghost btn-sm" data-toast="筛选条件已重置">重置</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-card sticker">
+      <div class="table-scroll">
+        <table class="cute-table users-table">
+          <thead>
+            <tr>
+              <th style="width:76px">ID</th>
+              <th style="width:88px">头像</th>
+              <th>账号</th>
+              <th>昵称</th>
+              <th style="width:120px">角色</th>
+              <th style="width:180px">创建时间</th>
+              <th style="width:130px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="id-num">1</span></td>
+              <td><span class="user-ava admin"><img src="assets/mascot-avatar.jpg" alt="" /></span></td>
+              <td><b class="cell-strong">admin</b></td>
+              <td>大帅噜</td>
+              <td><span class="role-tag gold">管理员</span></td>
+              <td class="time-cell">2026-12-18 10:20</td>
+              <td><button class="btn btn-ghost btn-xs" disabled data-toast="管理员不可删除">不可删除</button></td>
+            </tr>
+            <tr>
+              <td><span class="id-num">2</span></td>
+              <td><span class="user-ava p1">桃</span></td>
+              <td><b class="cell-strong">xiaotao_88</b></td>
+              <td>小桃</td>
+              <td><span class="role-tag blue">普通用户</span></td>
+              <td class="time-cell">2026-12-19 15:02</td>
+              <td><button class="act-btn danger wide" data-toast="确认删除用户「小桃」？（原型演示）"><svg><use href="#i-trash"/></svg>删除</button></td>
+            </tr>
+            <tr>
+              <td><span class="id-num">3</span></td>
+              <td><span class="user-ava p2">橘</span></td>
+              <td><b class="cell-strong">aju_radio</b></td>
+              <td>阿橘</td>
+              <td><span class="role-tag blue">普通用户</span></td>
+              <td class="time-cell">2026-12-20 09:35</td>
+              <td><button class="act-btn danger wide" data-toast="确认删除用户「阿橘」？（原型演示）"><svg><use href="#i-trash"/></svg>删除</button></td>
+            </tr>
+            <tr>
+              <td><span class="id-num">4</span></td>
+              <td><span class="user-ava p3">沫</span></td>
+              <td><b class="cell-strong">momo_bake</b></td>
+              <td>沫沫</td>
+              <td><span class="role-tag blue">普通用户</span></td>
+              <td class="time-cell">2026-12-21 17:48</td>
+              <td><button class="act-btn danger wide" data-toast="确认删除用户「沫沫」？（原型演示）"><svg><use href="#i-trash"/></svg>删除</button></td>
+            </tr>
+            <tr>
+              <td><span class="id-num">5</span></td>
+              <td><span class="user-ava p4">栗</span></td>
+              <td><b class="cell-strong">lizi_code</b></td>
+              <td>栗子同学</td>
+              <td><span class="role-tag blue">普通用户</span></td>
+              <td class="time-cell">2026-12-22 13:06</td>
+              <td><button class="act-btn danger wide" data-toast="确认删除用户「栗子同学」？（原型演示）"><svg><use href="#i-trash"/></svg>删除</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-foot">
+        <span class="table-total">共 <b>5</b> 条 · 每页 10 条</span>
+        <div class="pager">
+          <button class="pager-btn active">1</button>
+          <button class="pager-btn" data-toast="已在最后一页"><svg><use href="#i-arrow-r"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 关于 ======================= -->
+<section class="screen" id="screen-about" data-screen="about">
+  <div class="about-wrap">
+    <svg class="doodle float-a c-honey" style="left:9%;top:14%;width:34px" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+    <svg class="doodle float-b c-pink" style="left:16%;bottom:18%;width:28px" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+    <svg class="doodle float-c c-blue" style="right:8%;top:18%;width:32px" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+    <svg class="doodle float-a c-orange" style="right:14%;bottom:16%;width:26px" viewBox="0 0 24 24"><use href="#i-spark"/></svg>
+
+    <div class="about-card sticker">
+      <span class="tape"></span>
+      <div class="about-art">
+        <img src="assets/mascot.jpg" alt="LULU 张开双手" />
+        <span class="about-sticker">HELLO!</span>
+      </div>
+      <div class="about-copy">
+        <h1 class="page-title">关于 AI 代码生成平台</h1>
+        <p class="about-lead">这里是一个让想法落地的小小工作室：说一句话，LULU 就陪你把它变成能打开、能交互、能分享的网站。</p>
+        <div class="about-facts">
+          <div class="fact-pill"><svg><use href="#i-msg"/></svg><span><b>对话生成</b>描述需求，实时看到页面</span></div>
+          <div class="fact-pill blue"><svg><use href="#i-code"/></svg><span><b>单 / 多文件</b>自动落盘，逐字打印代码</span></div>
+          <div class="fact-pill pink"><svg><use href="#i-globe"/></svg><span><b>一键部署</b>生成链接，随时分享</span></div>
+        </div>
+        <div class="about-actions">
+          <button class="btn btn-primary btn-lg" data-go="home"><svg><use href="#i-spark"/></svg>创建我的第一个应用</button>
+          <button class="btn btn-ghost btn-lg" data-go="style-guide"><svg><use href="#i-palette"/></svg>看看设计语言</button>
+        </div>
+        <p class="about-sign">用心做可爱又好用的东西 · 2026</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 设计语言 ======================= -->
+<section class="screen" id="screen-style-guide" data-screen="style-guide">
+  <div class="guide-wrap">
+    <div class="page-head">
+      <span class="head-badge honey"><svg><use href="#i-palette"/></svg></span>
+      <div class="page-head-text">
+        <h1 class="page-title">蜜糖贴纸风 · 风格提取</h1>
+        <p class="page-sub">从参考图中提取的色彩、形状、角色与动效规则，整套界面都按这套语言重做</p>
+      </div>
+    </div>
+
+    <div class="guide-grid">
+      <!-- 色彩 -->
+      <div class="guide-card sticker span-2">
+        <h2 class="card-title"><svg><use href="#i-palette"/></svg>色彩体系</h2>
+        <p class="guide-desc">奶油纸底 + 蜜糖黄 + 卡通橙，用草莓粉与天空蓝做点缀，文字统一用可可棕代替纯黑。</p>
+        <div class="swatches">
+          <div class="swatch"><i style="background:#FFF8E4"></i><b>奶油纸</b><code>#FFF8E4</code></div>
+          <div class="swatch"><i style="background:#FFE08A"></i><b>蜜糖黄</b><code>#FFE08A</code></div>
+          <div class="swatch"><i style="background:#F7B34A"></i><b>卡皮橙</b><code>#F7B34A</code></div>
+          <div class="swatch"><i style="background:#EFC36B"></i><b>花边金</b><code>#EFC36B</code></div>
+          <div class="swatch"><i style="background:#5B3A18"></i><b>可可棕</b><code>#5B3A18</code></div>
+          <div class="swatch"><i style="background:#FF9DB2"></i><b>草莓粉</b><code>#FF9DB2</code></div>
+          <div class="swatch"><i style="background:#8DC4FF"></i><b>天空蓝</b><code>#8DC4FF</code></div>
+          <div class="swatch"><i style="background:#FFFDF7;border:1px solid #EAD3A4"></i><b>贴纸白</b><code>#FFFDF7</code></div>
+        </div>
+      </div>
+
+      <!-- 角色 -->
+      <div class="guide-card sticker">
+        <h2 class="card-title"><svg><use href="#i-heart"/></svg>卡通形象用法</h2>
+        <p class="guide-desc">保留原图角色，通过缩放与裁切出现在这些位置：</p>
+        <div class="mascot-uses">
+          <div class="use-item">
+            <span class="use-circle"><img src="assets/mascot-avatar.jpg" alt="" /></span>
+            <b>圆形头像</b><small>导航 / 对话 / 加载</small>
+          </div>
+          <div class="use-item">
+            <span class="use-frame"><img src="assets/mascot.jpg" alt="" /></span>
+            <b>主视觉贴纸</b><small>带白边与胶带</small>
+          </div>
+          <div class="use-item">
+            <span class="use-peek"><img src="assets/mascot-avatar.jpg" alt="" /></span>
+            <b>探头陪伴</b><small>登录页 / 空状态</small>
+          </div>
+        </div>
+      </div>
+
+      <!-- 形状与元素 -->
+      <div class="guide-card sticker">
+        <h2 class="card-title"><svg><use href="#i-star"/></svg>形状与元素</h2>
+        <div class="shape-list">
+          <div class="shape-row">
+            <span class="shape-demo"><span class="scallop scallop-down demo-scallop"></span></span>
+            <span><b>波浪花边</b>区隔大区块，像参考图上下缘的波浪边</span>
+          </div>
+          <div class="shape-row">
+            <span class="shape-demo"><span class="sticker-demo"></span></span>
+            <span><b>白边贴纸卡</b>白描边 + 金色外环 + 硬投影，带轻微歪斜</span>
+          </div>
+          <div class="shape-row">
+            <span class="shape-demo"><span class="tape-demo"></span></span>
+            <span><b>手账胶带</b>压在卡片边角，增加手作拼贴感</span>
+          </div>
+          <div class="shape-row">
+            <span class="shape-demo doodle-demo">
+              <svg style="color:#FFD15C" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+              <svg style="color:#FF9DB2" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+              <svg style="color:#8DC4FF" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+              <svg style="color:#F7B34A" viewBox="0 0 24 24"><use href="#i-spark"/></svg>
+            </span>
+            <span><b>手绘涂鸦</b>星星、爱心、音符、闪光，漂浮在留白处</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 组件 -->
+      <div class="guide-card sticker span-2">
+        <h2 class="card-title"><svg><use href="#i-grid"/></svg>组件样式</h2>
+        <div class="component-board">
+          <div class="comp-group">
+            <span class="comp-label">按钮 · 按下去会回弹</span>
+            <div class="comp-row">
+              <button class="btn btn-primary" data-toast="这是主按钮，按下去有回弹手感"><svg><use href="#i-spark"/></svg>主要操作</button>
+              <button class="btn btn-ghost" data-toast="这是次级按钮">次要按钮</button>
+              <button class="btn btn-pink" data-toast="粉色按钮用于强调与危险操作">强调操作</button>
+              <button class="btn btn-primary" disabled>不可用</button>
+              <button class="send-round" data-toast="圆形发送按钮"><svg><use href="#i-arrow-up"/></svg></button>
+            </div>
+          </div>
+          <div class="comp-group">
+            <span class="comp-label">标签 · 贴纸式小徽章</span>
+            <div class="comp-row">
+              <span class="type-pill multi">多文件</span>
+              <span class="type-pill single">单文件</span>
+              <span class="type-pill gold">应用案例</span>
+              <span class="status-tag deployed"><i></i>已部署</span>
+              <span class="status-tag deploying"><i></i>部署中</span>
+              <span class="status-tag notyet"><i></i>未部署</span>
+              <span class="role-tag gold">管理员</span>
+              <span class="count-bubble">6</span>
+            </div>
+          </div>
+          <div class="comp-group">
+            <span class="comp-label">输入框 · 奶油内陷 + 白边聚焦</span>
+            <div class="comp-row comp-row-inputs">
+              <span class="input-wrap"><svg class="input-icon"><use href="#i-search"/></svg><input class="input" placeholder="搜索我的应用" /></span>
+              <span class="input-wrap"><svg class="input-icon"><use href="#i-edit"/></svg><input class="input" value="奶油烘焙小店" /></span>
+            </div>
+          </div>
+          <div class="comp-group">
+            <span class="comp-label">标题 · 彩色跳跳字 / 荧光笔划线</span>
+            <div class="comp-row comp-row-type">
+              <span class="title-demo"><span class="ch c-orange" style="--r:-4deg">呈</span><span class="ch c-pink" style="--r:3deg">所</span><span class="ch c-blue" style="--r:-2deg">想</span></span>
+              <span class="marker-demo">把今天的甜装进奶油里</span>
+              <span class="hand-cut">cut!</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 动效 -->
+      <div class="guide-card sticker span-3">
+        <h2 class="card-title"><svg><use href="#i-magic"/></svg>动态效果清单</h2>
+        <div class="motion-grid">
+          <div class="motion-item">
+            <span class="motion-demo m-float">
+              <svg style="color:#FFD15C" viewBox="0 0 24 24"><use href="#i-star"/></svg>
+              <svg style="color:#FF9DB2" viewBox="0 0 24 24"><use href="#i-heart"/></svg>
+              <svg style="color:#8DC4FF" viewBox="0 0 24 24"><use href="#i-note"/></svg>
+            </span>
+            <b>漂浮涂鸦</b><small>星星、爱心、音符缓慢上下浮动，错开节奏</small>
+          </div>
+          <div class="motion-item">
+            <span class="motion-demo"><span class="m-spin"></span></span>
+            <b>旋转徽章</b><small>首页插画旁的环形文字贴纸匀速旋转</small>
+          </div>
+          <div class="motion-item">
+            <span class="motion-demo"><span class="m-avatar"><img src="assets/mascot-avatar.jpg" alt="" /></span></span>
+            <b>角色呼吸 / 跳动</b><small>头像与主视觉轻微摇摆，像在招手</small>
+          </div>
+          <div class="motion-item">
+            <span class="motion-demo"><span class="m-typing"><i></i><i></i><i></i></span></span>
+            <b>思考与逐字打印</b><small>生成时三点跳动，代码逐字出现并带光标</small>
+          </div>
+          <div class="motion-item">
+            <span class="motion-demo"><button class="btn btn-primary btn-sm" id="confettiDemo"><svg><use href="#i-rocket"/></svg>点我撒花</button></span>
+            <b>部署撒花</b><small>部署成功时星星爱心从按钮周围炸开</small>
+          </div>
+          <div class="motion-item">
+            <span class="motion-demo"><span class="m-card-demo"></span></span>
+            <b>卡片上浮回弹</b><small>悬停时卡片抬起、轻微旋转，箭头前移</small>
+          </div>
+        </div>
+      </div>
+
+      <!-- 字体 -->
+      <div class="guide-card sticker span-3">
+        <h2 class="card-title"><svg><use href="#i-msg"/></svg>字体与文案语气</h2>
+        <div class="type-board">
+          <div class="type-sample">
+            <span class="type-big">一句话，呈所想</span>
+            <small>标题 · 站酷快乐体 / 圆润手写感，搭配彩色字与描边</small>
+          </div>
+          <div class="type-sample">
+            <span class="type-mid">与 LULU 聊聊天，轻松创建应用和网站</span>
+            <small>正文 · Baloo 2 + 苹方 / 微软雅黑，16px 起，行高 1.75</small>
+          </div>
+          <div class="type-sample">
+            <span class="type-small">Enter 发送 · Shift + Enter 换行 · 你是我的小呀小苹果</span>
+            <small>辅助文字 · 可可棕浅色，配贴纸式小标签</small>
+          </div>
+          <div class="type-tone">
+            <b>文案语气：</b>把「操作提示」换成朋友式的口语，例如「生成中 → 正在努力写代码」「暂无数据 → 还没有作品，从一句话开始吧」，重要提示配 LULU 头像。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ========== 全局小组件 ========== -->
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- 原型页面切换 Dock -->
+<div class="dock" role="navigation" aria-label="原型页面切换">
+  <div class="dock-brand"><span class="dock-mascot"><img src="assets/mascot-avatar.jpg" alt="" /></span><span>原型预览</span></div>
+  <div class="dock-items">
+    <button class="dock-btn active" data-dock="home"><svg><use href="#i-home"/></svg>首页</button>
+    <button class="dock-btn" data-dock="chat"><svg><use href="#i-msg"/></svg>对话工作台</button>
+    <button class="dock-btn" data-dock="detail"><svg><use href="#i-eye"/></svg>应用详情</button>
+    <button class="dock-btn" data-dock="edit"><svg><use href="#i-edit"/></svg>应用编辑</button>
+    <button class="dock-btn" data-dock="profile"><svg><use href="#i-user"/></svg>个人资料</button>
+    <button class="dock-btn" data-dock="login"><svg><use href="#i-lock"/></svg>登录</button>
+    <button class="dock-btn" data-dock="register"><svg><use href="#i-plus"/></svg>注册</button>
+    <button class="dock-btn" data-dock="admin-app"><svg><use href="#i-grid"/></svg>应用管理</button>
+    <button class="dock-btn" data-dock="admin-user"><svg><use href="#i-user"/></svg>用户管理</button>
+    <button class="dock-btn" data-dock="about"><svg><use href="#i-heart"/></svg>关于</button>
+    <button class="dock-btn" data-dock="style-guide"><svg><use href="#i-palette"/></svg>设计语言</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

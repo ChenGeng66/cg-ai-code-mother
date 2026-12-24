@@ -11,7 +11,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -35,6 +38,15 @@ public class AiGenerationService {
     private final CodeValidator codeValidator;
     private final int maxRetry;
     private final long timeoutSeconds;
+
+    /**
+     * 代码增量合并推送：累计字符数达到该值即推送一次。
+     * 状态机逐字符产出增量，若逐字符发 SSE，一个上万字符的页面会产生上万个事件，
+     * 会把浏览器主线程压死（页面无响应），这里按字符数 + 时间间隔合批，保留逐字效果。
+     */
+    private static final int CODE_FLUSH_CHARS = 32;
+    /** 代码增量合并推送：距上次推送超过该毫秒数即推送一次 */
+    private static final long CODE_FLUSH_INTERVAL_MILLIS = 30;
 
     public AiGenerationService(AppGenerator appGenerator,
                                CodeValidator codeValidator,
@@ -111,23 +123,54 @@ public class AiGenerationService {
         throw new BusinessException(ErrorCode.AI_FORMAT_ERROR, "生成结果格式不合法（" + lastReason + "）");
     }
 
-    /** 单次流式调用：收集完整文本 + 逐字推送 */
+    /** 单次流式调用：收集完整文本 + 批量推送代码增量 */
     private StreamResult streamOnce(TokenStream stream, SseEmitter emitter) {
         StringBuilder fullText = new StringBuilder();
         StreamCodeExtractor extractor = new StreamCodeExtractor();
+        Map<String, StringBuilder> pending = new LinkedHashMap<>();
+        long[] lastFlushAt = {System.nanoTime()};
         CompletableFuture<FinishReason> finished = new CompletableFuture<>();
-        CompletableFuture<Throwable> failed = new CompletableFuture<>();
 
         stream
                 .onPartialResponse(token -> {
-                    fullText.append(token);
-                    for (StreamCodeExtractor.CodeDelta delta : extractor.feed(token)) {
-                        if (delta.path() != null) {
-                            SseHelper.sendCode(emitter, delta.path(), delta.text());
+                    if (finished.isDone()) {
+                        return;
+                    }
+                    try {
+                        fullText.append(token);
+                        synchronized (pending) {
+                            for (StreamCodeExtractor.CodeDelta delta : extractor.feed(token)) {
+                                if (delta.path() == null) {
+                                    continue;
+                                }
+                                pending.computeIfAbsent(delta.path(), k -> new StringBuilder())
+                                        .append(delta.text());
+                            }
+                            long now = System.nanoTime();
+                            boolean intervalReached = TimeUnit.NANOSECONDS.toMillis(now - lastFlushAt[0])
+                                    >= CODE_FLUSH_INTERVAL_MILLIS;
+                            if (intervalReached || pendingCharCount(pending) >= CODE_FLUSH_CHARS) {
+                                flushCode(emitter, pending);
+                                lastFlushAt[0] = now;
+                            }
                         }
+                    } catch (Exception e) {
+                        // 推送失败（如浏览器关闭/刷新）：立即结束等待，避免占着限流空等超时
+                        finished.completeExceptionally(e);
                     }
                 })
                 .onCompleteResponse(response -> {
+                    if (finished.isDone()) {
+                        return;
+                    }
+                    try {
+                        synchronized (pending) {
+                            flushCode(emitter, pending);
+                        }
+                    } catch (Exception e) {
+                        finished.completeExceptionally(e);
+                        return;
+                    }
                     // 以完整响应文本为准（onPartialResponse 拼接可能因缓冲差异略有出入）
                     String text = response.aiMessage().text();
                     if (text != null && !text.isEmpty()) {
@@ -136,7 +179,7 @@ public class AiGenerationService {
                     }
                     finished.complete(response.finishReason());
                 })
-                .onError(failed::complete);
+                .onError(finished::completeExceptionally);
         stream.start();
 
         try {
@@ -144,9 +187,34 @@ public class AiGenerationService {
             return new StreamResult(fullText.toString(), finishReason, null);
         } catch (TimeoutException e) {
             return new StreamResult(null, null, new IllegalStateException("AI 生成超时"));
-        } catch (Exception e) {
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            return new StreamResult(null, null, cause);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return new StreamResult(null, null, e);
         }
+    }
+
+    private int pendingCharCount(Map<String, StringBuilder> pending) {
+        int total = 0;
+        for (StringBuilder sb : pending.values()) {
+            total += sb.length();
+        }
+        return total;
+    }
+
+    /** 把缓冲区里各文件的新增代码合并成一条 SSE code 事件推送 */
+    private void flushCode(SseEmitter emitter, Map<String, StringBuilder> pending) {
+        if (pending.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<String, StringBuilder> entry : pending.entrySet()) {
+            if (entry.getValue().length() > 0) {
+                SseHelper.sendCode(emitter, entry.getKey(), entry.getValue().toString());
+            }
+        }
+        pending.clear();
     }
 
     /** 把失败原因回灌到提示词，提升重试成功率 */
