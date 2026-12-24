@@ -2,13 +2,15 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import logo from '@/assets/logo.png'
+import AppIcon from '@/components/AppIcon.vue'
+import mascotAvatar from '@/assets/mascot-avatar.jpg'
 import { useUserStore } from '@/stores/user'
 
 interface MenuItemConfig {
   key: string
   label: string
   path: string
+  icon: string
 }
 
 const router = useRouter()
@@ -17,53 +19,39 @@ const userStore = useUserStore()
 
 const menuItems = computed<MenuItemConfig[]>(() => {
   const items: MenuItemConfig[] = [
-    { key: 'home', label: '首页', path: '/' },
-    { key: 'appGenerate', label: '新建应用', path: '/app/generate' },
-    { key: 'appList', label: '我的应用', path: '/app/list' },
-    { key: 'about', label: '关于', path: '/about' },
+    { key: 'home', label: '首页', path: '/', icon: 'home' },
+    { key: 'about', label: '关于', path: '/about', icon: 'heart' },
   ]
   if (userStore.isAdmin) {
-    items.push({ key: 'adminUser', label: '用户管理', path: '/admin/user' })
+    items.push({ key: 'adminApp', label: '应用管理', path: '/admin/app', icon: 'grid' })
+    items.push({ key: 'adminUser', label: '用户管理', path: '/admin/user', icon: 'user' })
   }
   return items
 })
 
-const menuAntItems = computed(() =>
-  menuItems.value.map((item) => ({ key: item.key, label: item.label })),
+const activeKey = computed(() => {
+  const current = route.path
+  if (current === '/') return 'home'
+  if (current.startsWith('/about')) return 'about'
+  if (current.startsWith('/admin/app')) return 'adminApp'
+  if (current.startsWith('/admin/user')) return 'adminUser'
+  return ''
+})
+
+const displayName = computed(
+  () => userStore.user?.userName || userStore.user?.userAccount || '用户',
 )
 
-const selectedKeys = computed<string[]>(() => {
-  // 详情页 /app/:id 归入"我的应用"，用最长前缀匹配
-  const current = menuItems.value
-    .filter((item) => item.path !== '/' && route.path.startsWith(item.path))
-    .sort((a, b) => b.path.length - a.path.length)[0]
-    || menuItems.value.find((item) => item.path === route.path)
-  return current ? [current.key] : []
-})
+const avatarText = computed(() => displayName.value.slice(0, 1).toUpperCase())
 
-function handleMenuClick(info: { key: string | number }) {
-  const target = menuItems.value.find((item) => item.key === String(info.key))
-  if (target) {
-    router.push(target.path)
-  }
+function goProfile() {
+  router.push('/profile')
 }
 
-const avatarText = computed(() => {
-  const name = userStore.user?.userName || userStore.user?.userAccount || 'U'
-  return name.slice(0, 1).toUpperCase()
-})
-
-async function handleUserMenuClick(info: { key: string | number }) {
-  const key = String(info.key)
-  if (key === 'profile') {
-    router.push('/profile')
-    return
-  }
-  if (key === 'logout') {
-    await userStore.logout()
-    message.success('已退出登录')
-    router.push('/login')
-  }
+async function handleLogout() {
+  await userStore.logout()
+  message.success('已退出登录')
+  router.push('/login')
 }
 
 function goLogin() {
@@ -76,137 +64,121 @@ function goRegister() {
 </script>
 
 <template>
-  <a-layout-header class="global-header">
-    <div class="header-inner">
-      <div class="header-brand" @click="router.push('/')">
-        <img class="brand-logo" :src="logo" alt="logo" />
-        <span class="brand-title">AI 代码生成平台</span>
-      </div>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="回到首页" @click.prevent="router.push('/')">
+        <span class="brand-badge">
+          <img :src="mascotAvatar" alt="LULU 头像" />
+          <i class="brand-spark"><AppIcon name="spark" /></i>
+        </span>
+        <span class="brand-text">
+          <b>AI 代码生成平台</b>
+          <small>CAPY LULU · 创作小屋</small>
+        </span>
+      </a>
 
-      <a-menu
-        class="header-menu"
-        mode="horizontal"
-        :selected-keys="selectedKeys"
-        :items="menuAntItems"
-        @click="handleMenuClick"
-      />
+      <nav class="main-nav" aria-label="主导航">
+        <button
+          v-for="item in menuItems"
+          :key="item.key"
+          class="nav-pill"
+          :class="{ active: activeKey === item.key }"
+          type="button"
+          @click="router.push(item.path)"
+        >
+          <AppIcon :name="item.icon" />{{ item.label }}
+        </button>
+      </nav>
 
-      <div class="header-user">
+      <div class="topbar-right">
         <template v-if="userStore.isLogin && userStore.user">
-          <a-dropdown trigger="click">
-            <div class="user-trigger">
-              <a-avatar :size="30" :src="userStore.user.userAvatar || undefined">
-                {{ avatarText }}
-              </a-avatar>
-              <span class="user-name">
-                {{ userStore.user.userName || userStore.user.userAccount }}
+          <a-dropdown :trigger="['click']" placement="bottomRight">
+            <button class="user-chip" type="button">
+              <span class="user-avatar">
+                <img v-if="userStore.user.userAvatar" :src="userStore.user.userAvatar" alt="" />
+                <span v-else class="user-avatar-fallback">{{ avatarText }}</span>
               </span>
-            </div>
+              <span class="user-chip-name">{{ displayName }}</span>
+              <span class="role-tag" :class="{ blue: !userStore.isAdmin }">
+                {{ userStore.isAdmin ? '管理员' : '普通用户' }}
+              </span>
+            </button>
             <template #overlay>
-              <a-menu @click="handleUserMenuClick">
-                <a-menu-item key="profile">个人资料</a-menu-item>
-                <a-menu-divider />
-                <a-menu-item key="logout">退出登录</a-menu-item>
-              </a-menu>
+              <div class="user-dropdown">
+                <button class="user-dropdown-item" type="button" @click="goProfile">
+                  <AppIcon name="user" />个人资料
+                </button>
+                <div class="user-dropdown-divider"></div>
+                <button class="user-dropdown-item danger" type="button" @click="handleLogout">
+                  <AppIcon name="close" />退出登录
+                </button>
+              </div>
             </template>
           </a-dropdown>
         </template>
-        <a-space v-else>
-          <a-button size="small" @click="goLogin">登录</a-button>
-          <a-button type="primary" size="small" @click="goRegister">注册</a-button>
-        </a-space>
+        <div v-else class="guest-actions" style="display: flex">
+          <button class="btn btn-ghost btn-sm" type="button" @click="goLogin">登录</button>
+          <button class="btn btn-primary btn-sm" type="button" @click="goRegister">注册</button>
+        </div>
       </div>
     </div>
-  </a-layout-header>
+  </header>
 </template>
 
 <style scoped>
-.global-header {
-  background: #fff;
-  padding: 0 24px;
-  border-bottom: 1px solid #f0f0f0;
-  position: sticky;
-  top: 0;
-  z-index: 100;
-}
-
-.header-inner {
+.user-avatar-fallback {
   display: flex;
   align-items: center;
-  max-width: 1200px;
-  margin: 0 auto;
+  justify-content: center;
+  width: 100%;
   height: 100%;
+  color: #8a5e25;
+  font-family: var(--font-display);
+  font-size: 15px;
+  line-height: 1;
 }
 
-.header-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  flex-shrink: 0;
-  margin-right: 24px;
-}
-
-.brand-logo {
-  width: 32px;
-  height: 32px;
-}
-
-.brand-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #1677ff;
-  white-space: nowrap;
-}
-
-.header-menu {
-  flex: 1;
-  min-width: 0;
-  border-bottom: none;
-  background: transparent;
-}
-
-.header-user {
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-.user-trigger {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: background-color 0.2s;
-}
-
-.user-trigger:hover {
-  background: #f5f5f5;
-}
-
-.user-name {
+.user-chip-name {
   max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: rgba(0, 0, 0, 0.88);
 }
 
 @media (max-width: 768px) {
-  .global-header {
-    padding: 0 12px;
-  }
-
-  .brand-title {
+  .brand-text small {
     display: none;
   }
 
-  .header-brand {
-    margin-right: 8px;
+  .nav-pill {
+    padding: 8px 10px;
+    font-size: 13px;
   }
 
-  .user-name {
+  .user-chip-name {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar-inner {
+    gap: 10px;
+    padding: 0 12px;
+  }
+
+  .brand-text {
+    display: none;
+  }
+
+  .main-nav {
+    gap: 0;
+  }
+
+  .nav-pill {
+    padding: 7px 8px;
+  }
+
+  .perm-role-tag {
     display: none;
   }
 }

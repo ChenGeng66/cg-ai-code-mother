@@ -2,10 +2,17 @@ import { http } from '@/api/request'
 import { TOKEN_KEY } from '@/api/request'
 import type { PageResult } from '@/types/user'
 import type {
+  AppAdminQueryParams,
+  AppAdminUpdatePayload,
   AppDetail,
   AppFile,
   AppInfo,
+  AppUpdatePayload,
+  ChatMessage,
+  CreateAppPayload,
+  DeployVO,
   GenerateMode,
+  PlatformApp,
   SseCode,
   SseError,
   SseResult,
@@ -41,7 +48,7 @@ export function deleteAppApi(appId: number) {
 export interface GenerateHandlers {
   onStatus?: (status: SseStatus) => void
   onCode?: (code: SseCode) => void
-  onResult?: (result: SseResult) => void
+  onResult?: (result: SseResult) => void | Promise<void>
   onError?: (error: SseError) => void
   onDone?: () => void
 }
@@ -71,7 +78,7 @@ async function streamGenerate(url: string, body: unknown, handlers: GenerateHand
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
 
-  const processFrame = (frame: string) => {
+  const processFrame = async (frame: string) => {
     const lines = frame.split('\n')
     let event = 'message'
     let data = ''
@@ -87,7 +94,7 @@ async function streamGenerate(url: string, body: unknown, handlers: GenerateHand
       const payload = JSON.parse(data)
       if (event === 'status') handlers.onStatus?.(payload as SseStatus)
       else if (event === 'code') handlers.onCode?.(payload as SseCode)
-      else if (event === 'result') handlers.onResult?.(payload as SseResult)
+      else if (event === 'result') await handlers.onResult?.(payload as SseResult)
       else if (event === 'error') handlers.onError?.(payload as SseError)
     } catch {
       // 忽略无法解析的帧
@@ -105,10 +112,10 @@ async function streamGenerate(url: string, body: unknown, handlers: GenerateHand
       while ((idx = buffer.indexOf('\n\n')) !== -1) {
         const frame = buffer.slice(0, idx)
         buffer = buffer.slice(idx + 2)
-        if (frame.trim()) processFrame(frame)
+        if (frame.trim()) await processFrame(frame)
       }
     }
-    if (buffer.trim()) processFrame(buffer)
+    if (buffer.trim()) await processFrame(buffer)
   } catch (e) {
     handlers.onError?.({ code: -1, message: e instanceof Error ? e.message : '流式读取失败' })
   } finally {
@@ -124,4 +131,112 @@ export function generateAppApi(requirement: string, mode: GenerateMode, handlers
 /** 修改应用（流式） */
 export function modifyAppApi(appId: number, requirement: string, handlers: GenerateHandlers) {
   return streamGenerate(`/app/${appId}/modify`, { requirement, confirmOverwrite: true }, handlers)
+}
+
+/* ========== 本期平台化应用（/app/manage + /app/chat） ========== */
+
+/** 创建平台化应用（输入 initPrompt 即入库，返回 appId 后跳对话页） */
+export function createPlatformAppApi(payload: CreateAppPayload) {
+  return http.post<PlatformApp>('/app/manage/create', payload)
+}
+
+/** 我的应用列表（平台化） */
+export function listMineApi(appName: string | undefined, pageNum = 1, pageSize = 10) {
+  return http.get<PageResult<PlatformApp>>('/app/manage/list', {
+    params: { appName, pageNum, pageSize },
+  })
+}
+
+/** 精选应用列表 */
+export function listFeaturedApi(appName: string | undefined, pageNum = 1, pageSize = 10) {
+  return http.get<PageResult<PlatformApp>>('/app/manage/featured', {
+    params: { appName, pageNum, pageSize },
+  })
+}
+
+/** 平台化应用详情 */
+export function getPlatformAppApi(appId: number) {
+  return http.get<PlatformApp>(`/app/manage/detail/${appId}`)
+}
+
+/** 修改自己的应用（目前仅支持修改应用名称） */
+export function updatePlatformAppApi(appId: number, payload: AppUpdatePayload) {
+  return http.post<boolean>(`/app/manage/update/${appId}`, payload)
+}
+
+/** 删除自己的应用 */
+export function deletePlatformAppApi(appId: number) {
+  return http.post<boolean>(`/app/manage/delete/${appId}`)
+}
+
+/** 平台化应用预览（内联 HTML） */
+export function getPlatformPreviewApi(appId: number) {
+  return http.get<{ html: string }>(`/app/manage/${appId}/preview`)
+}
+
+/** 平台化应用源码 */
+export function getPlatformSourceApi(appId: number) {
+  return http.get<AppFile[]>(`/app/manage/${appId}/source`)
+}
+
+/** 对话历史 */
+export function getMessagesApi(appId: number) {
+  return http.get<ChatMessage[]>(`/app/chat/${appId}/messages`)
+}
+
+/**
+ * 统一对话生成（SSE 流式，首次/继续合一）。
+ * 前端只传 appId + message，不判断首次/继续。
+ */
+export function chatToGenCodeApi(appId: number, message: string, handlers: GenerateHandlers) {
+  return streamGenerate('/app/chat/gen-code', { appId, message }, handlers)
+}
+
+/* ========== 应用部署（/app/deploy） ========== */
+
+/** 部署 / 重新部署（异步，返回 DEPLOYING，需轮询 getDeployStatusApi 直到完成） */
+export function deployAppApi(appId: number) {
+  return http.post<DeployVO>(`/app/deploy/${appId}/deploy`)
+}
+
+/** 取消部署（下线）：链接失效、状态回未部署 */
+export function offlineAppApi(appId: number) {
+  return http.post<DeployVO>(`/app/deploy/${appId}/offline`)
+}
+
+/** 查询部署状态 + 访问链接 */
+export function getDeployStatusApi(appId: number) {
+  return http.get<DeployVO>(`/app/deploy/${appId}/status`)
+}
+
+/* ========== 管理员应用管理（/admin/app） ========== */
+
+/** 管理员分页查询：除时间外任意字段精确匹配 */
+export function listAdminAppsApi(params: AppAdminQueryParams) {
+  return http.get<PageResult<PlatformApp>>('/admin/app/list', { params })
+}
+
+/** 管理员查看任意应用详情 */
+export function getAdminAppApi(appId: number) {
+  return http.get<PlatformApp>(`/admin/app/detail/${appId}`)
+}
+
+/** 管理员修改任意应用名称 / 封面 / 优先级 */
+export function updateAdminAppApi(appId: number, payload: AppAdminUpdatePayload) {
+  return http.post<boolean>(`/admin/app/update/${appId}`, payload)
+}
+
+/** 管理员删除任意应用 */
+export function deleteAdminAppApi(appId: number) {
+  return http.post<boolean>(`/admin/app/delete/${appId}`)
+}
+
+/** 管理员设置精选：优先级 99，由后端校验必须先部署 */
+export function featureAdminAppApi(appId: number) {
+  return updateAdminAppApi(appId, { priority: 99 })
+}
+
+/** 管理员强制下线任意应用（后端约定：管理员只强制下线，不代为部署） */
+export function offlineAdminAppApi(appId: number) {
+  return http.post<boolean>(`/admin/app/${appId}/offline`)
 }

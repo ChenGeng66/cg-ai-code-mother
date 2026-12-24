@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 
@@ -62,11 +62,14 @@ function modeText(mode: string) {
 
 <style scoped>
 .app-list-page {
-  padding: 24px 0;
+  padding: 12px 0 20px;
 }
 
 .list-card {
   max-width: 1100px;
   margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 10px 28px rgba(166, 112, 35, 0.08);
 }
 </style>
