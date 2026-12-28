@@ -50,6 +50,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
         Path dir = Paths.get(uploadDir).toAbsolutePath().normalize();
         try {
             Files.createDirectories(dir.resolve("avatar"));
+            Files.createDirectories(dir.resolve("cover"));
         } catch (IOException e) {
             log.warn("创建上传目录失败: {}", dir, e);
         }

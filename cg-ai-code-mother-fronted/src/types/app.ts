@@ -115,6 +115,13 @@ export interface AppAdminQueryParams {
   pageSize?: number
 }
 
+/** 我的作品统计（对应后端 MyAppStatsVO） */
+export interface MyAppStats {
+  total: number
+  deployed: number
+  notDeployed: number
+}
+
 /** 对话消息（对应后端 ChatMessageVO） */
 export interface ChatMessage {
   id: number

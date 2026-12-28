@@ -7,6 +7,7 @@ import com.cg.cgaicodemother.dto.AppUpdateDTO;
 import com.cg.cgaicodemother.service.AppManageService;
 import com.cg.cgaicodemother.vo.AppFileVO;
 import com.cg.cgaicodemother.vo.AppInfoVO;
+import com.cg.cgaicodemother.vo.MyAppStatsVO;
 import com.cg.cgaicodemother.vo.PreviewVO;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -48,6 +50,19 @@ public class AppManageController {
         return Result.success(true);
     }
 
+    /** 上传应用封面（所有者或管理员；multipart 字段名 file，≤2MB，jpg/jpeg/png/webp/gif） */
+    @PostMapping("/{appId}/cover")
+    public Result<String> uploadCover(@PathVariable Long appId, @RequestParam("file") MultipartFile file) {
+        return Result.success(appManageService.uploadCover(appId, file));
+    }
+
+    /** 移除应用封面，恢复统一的小站插画封面（所有者或管理员） */
+    @PostMapping("/{appId}/cover/remove")
+    public Result<Boolean> removeCover(@PathVariable Long appId) {
+        appManageService.removeCover(appId);
+        return Result.success(true);
+    }
+
     /** 删除自己的应用 */
     @PostMapping("/delete/{appId}")
     public Result<Boolean> delete(@PathVariable Long appId) {
@@ -61,13 +76,20 @@ public class AppManageController {
         return Result.success(appManageService.detailOwn(appId));
     }
 
-    /** 我的应用列表（支持按名称查询，每页最多 20 条） */
+    /** 我的应用列表（支持按名称查询与上线状态过滤，每页最多 20 条） */
     @GetMapping("/list")
     public Result<PageResult<AppInfoVO>> list(
             @RequestParam(required = false) String appName,
+            @RequestParam(required = false) Boolean deployed,
             @RequestParam(defaultValue = "1") long pageNum,
             @RequestParam(defaultValue = "10") long pageSize) {
-        return Result.success(appManageService.listMine(appName, pageNum, pageSize));
+        return Result.success(appManageService.listMine(appName, deployed, pageNum, pageSize));
+    }
+
+    /** 我的作品统计（总数 / 已上线 / 未上线） */
+    @GetMapping("/stats")
+    public Result<MyAppStatsVO> stats() {
+        return Result.success(appManageService.myStats());
     }
 
     /** 精选应用列表（支持按名称查询，每页最多 20 条） */

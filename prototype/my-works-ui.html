@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>UI 预览 · 我的作品</title>
+<link rel="stylesheet" href="../cg-ai-code-mother-fronted/src/assets/theme.css" />
+<style>
+  /* ============================================================
+     我的作品 · 作品小屋（UI 预览稿 v2）
+     奶油糖果纸底 + 编辑部式大标题 + 一间「近期作品」主展位
+     ============================================================ */
+  :root {
+    --mw-shell: clamp(1180px, 86vw, 1480px);
+    --mw-ink: #452A0E;
+    --mw-brown: #7C5A32;
+    --mw-muted: #A5875C;
+    --mw-line: #F0DDB6;
+  }
+  body {
+    background-color: #FFF8E4;
+    background-image:
+      radial-gradient(rgba(230, 185, 100, 0.16) 1.4px, transparent 1.5px),
+      linear-gradient(180deg, #FFF7E0 0%, #FFF6E0 42%, #FFF9E8 100%);
+    background-size: 26px 26px, 100% 100%;
+  }
+  .svg-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .mw-shell { width: 100%; max-width: var(--mw-shell); margin: 0 auto; padding: 0 clamp(20px, 2.3vw, 36px); }
+
+  /* ---------------- 顶部标题带 ---------------- */
+  .mw-hero { position: relative; padding: clamp(30px, 3.2vw, 46px) 0 clamp(16px, 1.8vw, 24px); overflow: clip; }
+  .mw-hero::before {
+    content: '';
+    position: absolute;
+    right: clamp(0px, 5vw, 90px);
+    top: -160px;
+    width: 620px;
+    height: 620px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 206, 100, 0.42) 0%, rgba(255, 224, 150, 0.18) 44%, transparent 70%);
+    pointer-events: none;
+  }
+  .mw-sun {
+    position: absolute;
+    right: clamp(16px, 4.6vw, 84px);
+    top: clamp(12px, 2vw, 32px);
+    width: clamp(132px, 11.4vw, 176px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 2.5px dashed #EFC773;
+    background: radial-gradient(circle at 36% 32%, #FFF6D6, #FFE5A2 56%, #FFD272 100%);
+    opacity: 0.52;
+    pointer-events: none;
+  }
+  .mw-hero-inner { position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 26px; flex-wrap: wrap; }
+  .mw-hero-copy { position: relative; min-width: 0; }
+  .mw-kicker {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-family: var(--font-body); font-weight: 800; font-size: 12.5px;
+    letter-spacing: 2.2px; color: #C0852B; text-transform: uppercase;
+  }
+  .mw-kicker svg { width: 14px; height: 14px; color: #F2A93B; }
+  .mw-title-row { display: flex; align-items: center; gap: clamp(16px, 1.8vw, 26px); margin-top: 10px; }
+  .mw-title {
+    position: relative; z-index: 0; margin: 0;
+    font-family: var(--font-display); font-weight: 400;
+    font-size: clamp(52px, 5.3vw, 78px); line-height: 1; letter-spacing: 3px;
+    color: var(--mw-ink);
+  }
+  .mw-title .hl { position: relative; display: inline-block; }
+  .mw-title .hl::after {
+    content: ''; position: absolute; z-index: -1;
+    left: -5%; right: -7%; bottom: 7%; height: 33%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #FFDD82, #FFC85C);
+    transform: rotate(-1.8deg);
+  }
+  .mw-title-spark { position: absolute; width: 26px; height: 26px; color: #FFC95E; right: -34px; top: -6px; transform: rotate(12deg); filter: drop-shadow(0 1px 0 #fff); }
+  .mw-seal {
+    position: relative; flex-shrink: 0; width: 86px; height: 86px;
+    display: grid; place-items: center; text-align: center;
+    border-radius: 50%; border: 2.5px solid #F0C373;
+    background: #FFF7E0; color: #C47B1C;
+    box-shadow: 0 0 0 3px #FFFDF6, 0 0 0 4.5px #F3D9A6, 0 4px 0 rgba(221, 166, 64, 0.3);
+    transform: rotate(8deg);
+    font-family: var(--font-body);
+  }
+  .mw-seal .ring { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); color: #E7B65C; animation: mwSpin 26s linear infinite; }
+  .mw-seal b { display: block; font-family: 'Baloo 2', var(--font-display); font-size: 30px; line-height: 1; font-weight: 700; color: #C07618; }
+  .mw-seal small { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 800; letter-spacing: 1px; color: #A57A3D; }
+  @keyframes mwSpin { to { transform: rotate(360deg); } }
+  .mw-sub { margin: 16px 0 0; font-size: 16px; font-weight: 600; color: #97784B; }
+  .mw-sub b { color: #E08A22; font-weight: 800; }
+
+  .mw-hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: 9px; padding-bottom: 4px; }
+  .mw-new {
+    display: inline-flex; align-items: center; gap: 11px;
+    padding: 7px 24px 7px 7px; border-radius: 999px;
+    border: 2.5px solid #fff;
+    background: linear-gradient(180deg, #FFDA7E 0%, #FFB749 100%);
+    color: #4C2C07; font-family: var(--font-body); font-weight: 800; font-size: 17px; letter-spacing: .5px;
+    cursor: pointer;
+    box-shadow: 0 0 0 2px #F2C36A, 0 5px 0 #DFA53C, 0 16px 24px -8px rgba(200, 130, 30, 0.38);
+    transform: rotate(-1.2deg);
+    transition: transform .22s cubic-bezier(.22, 1, .36, 1), box-shadow .22s;
+  }
+  .mw-new:hover { transform: translateY(-3px) rotate(0deg); box-shadow: 0 0 0 2px #F2C36A, 0 8px 0 #DFA53C, 0 22px 28px -10px rgba(200, 130, 30, 0.42); }
+  .mw-new:active { transform: translateY(2px); box-shadow: 0 0 0 2px #F2C36A, 0 2px 0 #DFA53C; }
+  .mw-new-ic { width: 38px; height: 38px; border-radius: 50%; background: #FFFDF5; color: #E8911C; display: grid; place-items: center; box-shadow: 0 2px 0 rgba(180, 110, 20, 0.25); }
+  .mw-new-ic svg { width: 19px; height: 19px; }
+  .mw-hero-note { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #B08A54; }
+  .mw-hero-note svg { width: 14px; height: 14px; color: #E9A23A; }
+
+  .mw-doodle { position: absolute; pointer-events: none; }
+  .mw-doodle.star { width: 24px; height: 24px; color: #FFCB5E; left: -34px; top: 26px; transform: rotate(-14deg); }
+  .mw-doodle.heart { width: 20px; height: 20px; color: #FF9FB4; left: 322px; top: 8px; transform: rotate(12deg); }
+
+  /* ---------------- 筛选 + 搜索 ---------------- */
+  .mw-toolbar { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-top: clamp(12px, 1.4vw, 18px); }
+  .mw-tabs { display: flex; align-items: center; gap: clamp(14px, 2vw, 26px); }
+  .mw-tab {
+    position: relative; display: inline-flex; align-items: baseline; gap: 6px;
+    padding: 8px 2px 12px; border: 0; background: transparent; cursor: pointer;
+    font-family: var(--font-body); font-weight: 800; font-size: 16.5px; color: #B09264;
+    transition: color .2s;
+  }
+  .mw-tab b { font-family: 'Baloo 2', var(--font-display); font-weight: 700; font-size: 12.5px; line-height: 1; padding: 3px 7px 2px; border-radius: 99px; background: #F5E6C6; color: #A17A45; transition: .2s; }
+  .mw-tab:hover { color: #7C5A32; }
+  .mw-tab.active { color: var(--mw-ink); }
+  .mw-tab.active::after {
+    content: ''; position: absolute; left: -2px; right: -2px; bottom: 3px; height: 6px; border-radius: 99px;
+    background: linear-gradient(90deg, #FFDD82, #FFC158);
+    transform: rotate(-1.2deg);
+    box-shadow: 0 1px 0 rgba(210, 150, 50, 0.3);
+  }
+  .mw-tab.active b { background: #FFD877; color: #6E470F; }
+  .mw-search {
+    display: flex; align-items: center; gap: 8px;
+    width: clamp(230px, 23vw, 310px); height: 44px; padding: 0 12px 0 14px;
+    border-radius: 999px; background: #FFFDF7; border: 1.5px solid #F0DAB4;
+    box-shadow: 0 2px 0 #F0D9B0, 0 10px 18px -12px rgba(160, 110, 40, 0.4);
+    transition: border-color .2s, box-shadow .2s;
+  }
+  .mw-search:focus-within { border-color: #EFBC64; box-shadow: 0 0 0 3px rgba(255, 208, 110, 0.45), 0 2px 0 #F0D9B0; }
+  .mw-search > svg { width: 18px; height: 18px; color: #C29A5F; flex-shrink: 0; }
+  .mw-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 14px; font-weight: 600; color: var(--mw-ink); }
+  .mw-search input::placeholder { color: #C0A67D; font-weight: 600; }
+  .mw-search kbd { font-family: var(--font-body); font-size: 11px; font-weight: 800; color: #B3925F; background: #FFF4D9; border: 1px solid #F0DAB4; border-radius: 6px; padding: 1px 6px; }
+
+  /* ---------------- 最近作品 · 主展位 ---------------- */
+  .mw-spot-wrap { margin-top: clamp(18px, 2vw, 26px); }
+  .mw-spot {
+    position: relative; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    padding: 13px; border-radius: 34px; border: 2.5px solid #fff;
+    background: linear-gradient(135deg, #FFFDF7 0%, #FFF9EC 100%);
+    box-shadow: 0 0 0 2px #F1D9AE, 0 6px 0 #EFD2A0, 0 36px 54px -28px rgba(150, 95, 25, 0.55);
+  }
+  .mw-spot-cover { position: relative; min-width: 0; min-height: clamp(300px, 28vw, 416px); border-radius: 24px; overflow: hidden; background: #221B4E; container-type: inline-size; }
+  .mw-spot-info { display: flex; flex-direction: column; justify-content: center; padding: 22px clamp(22px, 2.4vw, 38px) 22px clamp(24px, 2.6vw, 42px); min-width: 0; }
+  .mw-spot-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mw-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 800; background: #FFF3D8; color: #9B7A48; white-space: nowrap; }
+  .mw-chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+  .mw-chip.ok { background: #E3F2FF; color: #2F74BC; box-shadow: inset 0 0 0 1px #C4E0FB; }
+  .mw-chip.hot { background: linear-gradient(180deg, #FFE39A, #FFD06A); color: #7A4A0E; box-shadow: inset 0 0 0 1px #F1C469; transform: rotate(-1.5deg); }
+  .mw-state { flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 800; background: #FFF3D8; color: #9B7A48; white-space: nowrap; }
+  .mw-state i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .mw-state.ok { background: #E3F2FF; color: #2F74BC; box-shadow: inset 0 0 0 1px #C4E0FB; }
+  .mw-spot-info h2 {
+    position: relative; display: inline-block; align-self: flex-start;
+    margin: 14px 0 0; font-family: var(--font-display); font-weight: 400;
+    font-size: clamp(34px, 3.1vw, 46px); line-height: 1.08; letter-spacing: 1.5px; color: #432708;
+  }
+  .mw-spot-info h2 .spark { position: absolute; right: -30px; top: -8px; width: 22px; height: 22px; color: #FFC95E; transform: rotate(10deg); }
+  .mw-quote { margin: 16px 0 0; padding: 11px 16px 12px; border-radius: 16px; background: #FFF5DF; border: 1.5px dashed #EBCF9C; }
+  .mw-quote-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; letter-spacing: 1.6px; color: #BE9455; }
+  .mw-quote-label svg { width: 12px; height: 12px; color: #E0A64A; }
+  .mw-quote p { margin: 4px 0 0; font-size: 15.5px; font-weight: 600; line-height: 1.65; color: #7C5A32; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .mw-spot-meta { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 13.5px; font-weight: 700; color: #A5875C; white-space: nowrap; overflow: hidden; }
+  .mw-spot-meta .ava { width: 28px; height: 28px; border-radius: 50%; overflow: hidden; border: 2px solid #fff; box-shadow: 0 0 0 1.5px #F0D6A4; flex-shrink: 0; }
+  .mw-spot-meta .ava img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mw-spot-meta b { color: #6E4E26; font-weight: 800; }
+  .sep { width: 3px; height: 3px; border-radius: 50%; background: #D5BC92; flex-shrink: 0; }
+  .mw-spot-cta { display: flex; align-items: center; gap: 16px; margin-top: 22px; flex-wrap: wrap; }
+  .mw-primary {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 13px 24px; border: 0; border-radius: 999px;
+    background: linear-gradient(180deg, #FFC862, #F7A43A); color: #442705;
+    font-family: var(--font-body); font-weight: 800; font-size: 16px; cursor: pointer;
+    box-shadow: 0 4px 0 #D9861F, 0 16px 22px -10px rgba(225, 140, 40, 0.6);
+    transition: transform .2s cubic-bezier(.22, 1, .36, 1), box-shadow .2s;
+  }
+  .mw-primary:hover { transform: translateY(-2px); box-shadow: 0 6px 0 #D9861F, 0 20px 26px -10px rgba(225, 140, 40, 0.62); }
+  .mw-primary:active { transform: translateY(2px); box-shadow: 0 2px 0 #D9861F; }
+  .mw-primary svg { width: 18px; height: 18px; transition: transform .2s; }
+  .mw-primary:hover svg { transform: translateX(3px); }
+  .mw-spot-hint { font-size: 12.5px; font-weight: 700; color: #B3925F; }
+
+  /* ---------------- 更多小屋 ---------------- */
+  .mw-more { margin-top: clamp(30px, 3.2vw, 46px); }
+  .mw-more-head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .mw-more-head h3 { margin: 0; display: inline-flex; align-items: center; gap: 9px; font-family: var(--font-display); font-weight: 400; font-size: 27px; letter-spacing: 1px; color: var(--mw-ink); }
+  .mw-more-head h3 svg { width: 18px; height: 18px; color: #F2A93B; }
+  .mw-more-count { font-family: 'Baloo 2', sans-serif; font-size: 13px; font-weight: 700; color: #A57A3D; padding: 2px 9px; border-radius: 99px; background: #FFF0D2; }
+  .mw-sort { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; color: #B3925F; }
+  .mw-sort svg { width: 14px; height: 14px; }
+  .mw-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(18px, 1.8vw, 26px); align-items: stretch; }
+
+  .mw-card {
+    position: relative; display: flex; flex-direction: column; min-width: 0;
+    padding: 10px; border-radius: 26px; border: 2.5px solid #fff;
+    background: #FFFDF7; cursor: pointer; text-align: left;
+    box-shadow: 0 0 0 1.5px #F1DAB0, 0 4px 0 #EFD3A3, 0 20px 30px -20px rgba(150, 95, 25, 0.45);
+    transition: transform .32s cubic-bezier(.22, 1, .36, 1), box-shadow .32s;
+  }
+  .mw-card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 0 0 2px #F2C97C, 0 8px 0 #EDC98A, 0 30px 42px -20px rgba(150, 95, 25, 0.55);
+  }
+  .mw-card:focus-visible { outline: 3px solid #F2A93B; outline-offset: 3px; }
+  .mw-cover { position: relative; aspect-ratio: 16 / 10; border-radius: 18px; overflow: hidden; background: #FFEFC9; container-type: inline-size; }
+  .mw-cover .mock { transition: transform .5s cubic-bezier(.22, 1, .36, 1); }
+  .mw-card:hover .mw-cover .mock { transform: scale(1.035); }
+  .mw-cover > .mw-chip { position: absolute; top: 10px; right: 10px; z-index: 6; }
+  .mw-sticker {
+    position: absolute; bottom: 10px; left: 10px; z-index: 6;
+    padding: 3px 9px 2px; border-radius: 9px;
+    background: linear-gradient(180deg, #FFE391, #FFCB5F); border: 1.5px solid #fff;
+    color: #7A4A0E; font-family: 'Baloo 2', sans-serif; font-size: 10.5px; font-weight: 800; letter-spacing: .6px;
+    transform: rotate(-6deg); box-shadow: 0 2px 0 #E3AC45;
+  }
+  .mw-body { padding: 12px 8px 5px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .mw-title-row { display: flex; align-items: center; gap: 8px; }
+  .mw-title-row h3 { flex: 1; min-width: 0; margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 21px; letter-spacing: .5px; line-height: 1.2; color: #462A0D; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mw-go { flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #FFF1D4; color: #C68A2E; transition: all .28s cubic-bezier(.22, 1, .36, 1); }
+  .mw-go svg { width: 16px; height: 16px; }
+  .mw-card:hover .mw-go { background: linear-gradient(180deg, #FFC862, #F7A43A); color: #fff; transform: rotate(-8deg) scale(1.06); box-shadow: 0 3px 0 #DB8C27; }
+  .mw-meta { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: #A5875C; white-space: nowrap; overflow: hidden; }
+  .mw-meta .ava { width: 22px; height: 22px; border-radius: 50%; overflow: hidden; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #F0D6A4; flex-shrink: 0; }
+  .mw-meta svg { width: 13px; height: 13px; color: #C0A273; flex-shrink: 0; }
+  .mw-meta .ell { overflow: hidden; text-overflow: ellipsis; }
+
+  .mw-add {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    min-height: 300px; padding: 22px; border-radius: 26px; border: 2px dashed #E6C27B;
+    background: radial-gradient(rgba(230, 185, 100, 0.18) 1.3px, transparent 1.4px) 0 0 / 18px 18px, #FFF8E6;
+    cursor: pointer; font-family: var(--font-body);
+    transition: all .28s cubic-bezier(.22, 1, .36, 1);
+  }
+  .mw-add:hover { border-color: #E0AC46; background: radial-gradient(rgba(230, 165, 60, 0.22) 1.3px, transparent 1.4px) 0 0 / 18px 18px, #FFF1D4; transform: translateY(-4px); }
+  .mw-add:focus-visible { outline: 3px solid #F2A93B; outline-offset: 3px; }
+  .mw-add-plus {
+    width: 62px; height: 62px; margin-bottom: 8px; border-radius: 50%;
+    display: grid; place-items: center; color: #fff;
+    background: linear-gradient(180deg, #FFD674, #FFB446); border: 3px solid #fff;
+    box-shadow: 0 0 0 2px #F1C36E, 0 5px 0 #DFA53C, 0 14px 20px -8px rgba(200, 130, 30, 0.45);
+    transition: transform .32s cubic-bezier(.34, 1.56, .64, 1);
+  }
+  .mw-add-plus svg { width: 26px; height: 26px; }
+  .mw-add:hover .mw-add-plus { transform: rotate(90deg) scale(1.06); }
+  .mw-add b { font-family: var(--font-display); font-weight: 400; font-size: 22px; letter-spacing: 1px; color: #51330F; }
+  .mw-add-sub { font-size: 13px; font-weight: 700; color: #AD8C5C; }
+
+  /* ---------------- 分页 ---------------- */
+  .mw-pager-row { position: relative; display: flex; align-items: center; justify-content: center; margin-top: 34px; min-height: 42px; }
+  .mw-pager { display: inline-flex; align-items: center; gap: 8px; }
+  .mw-pg {
+    min-width: 40px; height: 40px; padding: 0 12px; border-radius: 999px;
+    border: 1.5px solid #F0DAB4; background: #FFFDF7; color: #8F6E42;
+    font-family: 'Baloo 2', var(--font-body); font-size: 15px; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    box-shadow: 0 2px 0 #F0D9B0; transition: all .2s;
+  }
+  .mw-pg svg { width: 16px; height: 16px; }
+  .mw-pg:hover:not(:disabled):not(.active) { background: #FFF3D8; transform: translateY(-2px); }
+  .mw-pg.active { background: linear-gradient(180deg, #FFC862, #F7A43A); color: #442705; border-color: #fff; box-shadow: 0 0 0 2px #F1C36E, 0 4px 0 #D9861F; transform: rotate(-3deg); }
+  .mw-pg:disabled { opacity: .45; cursor: not-allowed; }
+  .mw-pg:focus-visible { outline: 3px solid #F2A93B; outline-offset: 2px; }
+  .mw-pager-tip { position: absolute; right: 0; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; color: #B08A54; }
+  .mw-pager-tip select { border: 1.5px solid #F0DAB4; background: #FFFDF7; border-radius: 99px; padding: 3px 8px; font-size: 12px; font-weight: 800; color: #7C5A32; font-family: inherit; }
+  .mw-footer { padding: 44px 20px 30px; text-align: center; font-size: 12.5px; font-weight: 600; color: #B0946C; }
+  .mw-footer b { font-family: var(--font-display); font-weight: 400; color: #B0731F; letter-spacing: .5px; }
+  .mw-footer .foot-sep { color: #D9BF93; margin: 0 4px; }
+
+  /* ============================================================
+     作品封面 · 迷你网站（全部使用 em + cqw，缩略图与主展位共用）
+     ============================================================ */
+  .mock {
+    position: absolute; inset: 0; overflow: hidden; user-select: none;
+    font-family: var(--font-body); font-size: 2.75cqw; line-height: 1.35;
+    color: var(--m-ink); background: var(--m-bg);
+    text-align: left;
+  }
+  .mock .m-nav { position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; align-items: center; gap: .8em; padding: 1.1em 1.4em; font-size: .62em; font-weight: 800; }
+  .mock .m-brand { display: inline-flex; align-items: center; gap: .3em; font-family: var(--font-display); font-weight: 400; font-size: 1.3em; letter-spacing: .05em; white-space: nowrap; }
+  .mock .m-brand svg { width: 1.1em; height: 1.1em; }
+  .mock .m-links { margin-left: auto; display: inline-flex; align-items: center; gap: .9em; opacity: .6; }
+  .mock .m-links i { display: block; width: 2.1em; height: .34em; border-radius: 99px; background: currentColor; }
+  .mock .m-navpill { display: inline-flex; align-items: center; padding: .42em .9em .38em; border-radius: 99px; background: var(--m-accent); color: var(--m-on-accent); font-size: .95em; font-weight: 800; white-space: nowrap; box-shadow: 0 .22em 0 rgba(0, 0, 0, .12); }
+  .mock .m-copy { position: absolute; z-index: 3; left: 1.9em; top: 4.6em; max-width: 60%; }
+  .mock .m-eyebrow { display: inline-flex; align-items: center; gap: .55em; font-size: .58em; font-weight: 800; letter-spacing: .16em; color: var(--m-soft); white-space: nowrap; }
+  .mock .m-eyebrow::before { content: ''; width: 1.5em; height: .22em; border-radius: 99px; background: var(--m-accent); }
+  .mock h4 { margin: .42em 0 0; font-family: var(--font-display); font-weight: 400; font-size: 2.3em; line-height: 1.13; letter-spacing: .03em; color: var(--m-ink); }
+  .mock p { margin: .68em 0 0; font-size: .72em; font-weight: 700; color: var(--m-sub); letter-spacing: .02em; line-height: 1.5; }
+  .mock .m-actions { display: flex; align-items: center; gap: .6em; margin-top: 1.15em; }
+  .mock .m-btn { display: inline-flex; align-items: center; justify-content: center; padding: .62em 1.15em .56em; border-radius: 99px; background: var(--m-accent); color: var(--m-on-accent); font-size: .68em; font-weight: 800; white-space: nowrap; box-shadow: 0 .3em 0 rgba(0, 0, 0, .13); }
+  .mock .m-btn.ghost { background: transparent; color: var(--m-ink); box-shadow: inset 0 0 0 .1em currentColor; opacity: .78; }
+
+  /* 星海观测站 */
+  .cv-star { --m-ink: #F7F0FF; --m-sub: #B9AEE6; --m-accent: #FFD06F; --m-on-accent: #3A2408; --m-soft: #FFD98A; --m-bg: #1B1540; background: radial-gradient(120% 95% at 78% 14%, #4B3C8C 0%, #2C235F 48%, #191338 100%); }
+  .cv-star::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(1px 1px at 12% 22%, #fff, transparent), radial-gradient(1.2px 1.2px at 28% 64%, #fff, transparent), radial-gradient(1px 1px at 44% 16%, #FFE6B0, transparent), radial-gradient(1.4px 1.4px at 56% 46%, #fff, transparent), radial-gradient(1px 1px at 64% 82%, #fff, transparent), radial-gradient(1.1px 1.1px at 86% 40%, #FFE6B0, transparent), radial-gradient(1px 1px at 22% 38%, #fff, transparent), radial-gradient(1px 1px at 74% 62%, #fff, transparent); opacity: .9; }
+  .cv-star .m-shoot { position: absolute; right: 11em; top: 8.2em; width: 5.6em; height: .26em; border-radius: 99px; background: linear-gradient(90deg, transparent, #FFE9B8); transform: rotate(-28deg); opacity: .85; }
+  .cv-star .m-moon { position: absolute; right: 12.2em; top: 2.2em; width: 2.1em; height: 2.1em; border-radius: 50%; box-shadow: inset .6em .16em 0 0 #FFE9B8; transform: rotate(-18deg); opacity: .9; }
+  .cv-star .m-planet { position: absolute; right: 2.8em; top: 4.3em; width: 7.4em; height: 7.4em; border-radius: 50%; background: radial-gradient(circle at 34% 30%, #FFE9A8 0%, #FFC65C 42%, #E8873A 78%, #B8572A 100%); box-shadow: inset -1em -1.1em 1.5em rgba(70, 20, 40, .45), 0 0 3.2em rgba(255, 186, 92, .42); }
+  .cv-star .m-planet::before { content: ''; position: absolute; left: -1.8em; top: 2.3em; width: 11em; height: 2.6em; border: .32em solid rgba(255, 221, 150, .72); border-radius: 50%; transform: rotate(-16deg); }
+  .cv-star .m-chip { position: absolute; right: 7.4em; bottom: 2.6em; display: inline-flex; align-items: center; gap: .5em; padding: .5em .8em; border-radius: .8em; background: rgba(255, 255, 255, .12); border: .08em solid rgba(255, 255, 255, .2); font-size: .58em; font-weight: 800; color: #EDE6FF; white-space: nowrap; }
+  .cv-star .m-chip i { width: .55em; height: .55em; border-radius: 50%; background: #FFD06F; box-shadow: 0 0 .6em #FFD06F; }
+  @container (max-width: 480px) { .cv-star .m-chip { display: none; } }
+
+  /* 云端甜品店 */
+  .cv-bakery { --m-ink: #5A3313; --m-sub: #A66E3B; --m-accent: #F2844B; --m-on-accent: #fff; --m-soft: #D98E4E; background: linear-gradient(150deg, #FFF3DC 0%, #FFE3BE 58%, #FFD5A8 100%); }
+  .cv-bakery::before { content: ''; position: absolute; width: 18em; height: 18em; border-radius: 50%; right: -5em; top: -7em; background: radial-gradient(circle, rgba(255, 255, 255, .75), rgba(255, 255, 255, 0) 68%); }
+  .cv-bakery::after { content: ''; position: absolute; width: 9em; height: 9em; border-radius: 50%; left: -3em; bottom: -4em; background: #FFC6D2; opacity: .55; }
+  .cv-bakery .m-copy { max-width: 62%; }
+  .cv-bakery .m-tag { position: absolute; right: 1.7em; top: 3.6em; display: inline-flex; align-items: center; gap: .4em; padding: .45em .8em; border-radius: .7em; background: #FFFDF7; box-shadow: 0 .3em .8em rgba(160, 80, 30, .2); font-size: .58em; font-weight: 800; color: #B45B27; transform: rotate(6deg); }
+  .cv-bakery .m-tag b { font-family: 'Baloo 2', sans-serif; font-size: 1.3em; color: #E0552F; }
+  .cv-bakery .m-cake { position: absolute; right: 1.5em; bottom: 1.2em; width: 8em; height: 8.4em; }
+  .m-cake .plate { position: absolute; left: 0; right: 0; bottom: 0; height: 1.1em; border-radius: 50%; background: #FFF9EF; box-shadow: 0 .32em 0 rgba(150, 80, 30, .18); }
+  .m-cake .body { position: absolute; left: 1.4em; right: 1.4em; bottom: .72em; height: 4.3em; border-radius: .8em .8em .7em .7em; background: repeating-linear-gradient(180deg, #FFF2D8 0 .82em, #FFD0D8 .82em 1.15em); box-shadow: inset 0 -.3em 0 rgba(180, 110, 60, .14); }
+  .m-cake .top { position: absolute; left: 1.15em; right: 1.15em; bottom: 4.75em; height: 1.9em; border-radius: 99px 99px .65em .65em; background: #FFF9EE; box-shadow: inset 0 -.32em 0 #FFE9CF; }
+  .m-cake .berry { position: absolute; left: 50%; bottom: 6.15em; width: 1.4em; height: 1.4em; margin-left: -.7em; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FF9AA6, #E8576A 70%); }
+  .m-cake .spark { position: absolute; right: .2em; top: .4em; width: 1.5em; height: 1.5em; color: #FFB04A; }
+
+  /* 薄荷打卡 */
+  .cv-mint { --m-ink: #1D5346; --m-sub: #5B8B7C; --m-accent: #2FAF8D; --m-on-accent: #fff; --m-soft: #3E9E80; background: linear-gradient(150deg, #ECFBF4 0%, #D3F4E6 58%, #BDECDB 100%); }
+  .cv-mint::before { content: ''; position: absolute; width: 12em; height: 12em; border-radius: 50%; left: -4em; top: -4em; background: rgba(255, 255, 255, .5); }
+  .cv-mint .m-copy { max-width: 55%; }
+  .cv-mint .m-habit { position: absolute; right: 1.5em; top: 4.7em; width: 10.6em; padding: .95em 1em 1em; border-radius: 1em; background: #FFFEFA; box-shadow: 0 .5em 1.3em rgba(35, 110, 85, .2); transform: rotate(3deg); font-size: .68em; }
+  .m-habit .h-row { display: flex; align-items: center; justify-content: space-between; gap: .6em; }
+  .m-habit .h-row b { font-family: var(--font-display); font-weight: 400; font-size: 1.3em; letter-spacing: .03em; color: #22584A; }
+  .m-habit .h-row small { font-size: .85em; font-weight: 800; color: #7FAE9F; }
+  .m-habit .h-bar { height: .55em; border-radius: 99px; background: #E4F6EE; margin-top: .85em; overflow: hidden; }
+  .m-habit .h-bar i { display: block; width: 72%; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #7CDDBE, #2FAF8D); }
+  .m-habit .h-dots { display: flex; gap: .42em; margin-top: .9em; }
+  .m-habit .h-dots i { width: 1.35em; height: 1.35em; border-radius: 50%; background: #E4F6EE; display: grid; place-items: center; }
+  .m-habit .h-dots i.on { background: #2FAF8D; }
+  .m-habit .h-dots i.on::after { content: ''; width: .46em; height: .26em; border-left: .15em solid #fff; border-bottom: .15em solid #fff; transform: rotate(-45deg) translateY(-.05em); }
+
+  /* 街角咖啡菜单 */
+  .cv-coffee { --m-ink: #46280F; --m-sub: #96683E; --m-accent: #835428; --m-on-accent: #FFF4E2; --m-soft: #A9773F; background: linear-gradient(150deg, #FBF0DE 0%, #F0DABC 58%, #E6C8A2 100%); }
+  .cv-coffee::before { content: ''; position: absolute; width: 15em; height: 15em; border-radius: 50%; left: -6em; bottom: -7em; background: rgba(255, 250, 238, .55); }
+  .cv-coffee .m-copy { max-width: 55%; }
+  .cv-coffee .m-menu { position: absolute; right: 1.5em; top: 4.3em; width: 10.4em; padding: 1em 1.05em; border-radius: 1em; background: #FFFDF8; box-shadow: 0 .5em 1.3em rgba(110, 70, 30, .22); transform: rotate(-2.5deg); font-size: .72em; }
+  .m-menu .mm-head { font-family: var(--font-display); font-size: 1.05em; letter-spacing: .06em; color: #5C3A17; }
+  .m-menu .mm-sub { margin: .2em 0 .7em; font-size: .7em; font-weight: 800; letter-spacing: .14em; color: #B08A5C; }
+  .m-menu .mm-row { display: flex; align-items: baseline; gap: .5em; padding: .42em 0; font-size: .86em; font-weight: 800; color: #5E3C1A; }
+  .m-menu .mm-row i { flex: 1; border-bottom: .13em dotted #D9BE98; }
+  .m-menu .mm-row b { font-family: 'Baloo 2', sans-serif; color: #A8662A; }
+
+  /* 山野露营预约 */
+  .cv-camp { --m-ink: #2F4A22; --m-sub: #708A5C; --m-accent: #E0763A; --m-on-accent: #fff; --m-soft: #6C8B54; background: linear-gradient(170deg, #F3F8E9 0%, #DCEBCB 55%, #C4D9AE 100%); }
+  .cv-camp .m-copy { max-width: 52%; }
+  .cv-camp .m-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* 个人作品集 */
+  .cv-folio { --m-ink: #35245F; --m-sub: #7B6BA8; --m-accent: #6E52D8; --m-on-accent: #fff; --m-soft: #8B79C7; background: linear-gradient(150deg, #F5F0FF 0%, #EAE0FD 58%, #E0D3FA 100%); }
+  .cv-folio::before { content: ''; position: absolute; width: 14em; height: 14em; border-radius: 50%; right: -5em; bottom: -6em; background: rgba(255, 255, 255, .5); }
+  .cv-folio .m-copy { max-width: 52%; }
+  .cv-folio .m-tiles { position: absolute; right: 1.5em; top: 3.8em; width: 11.4em; display: grid; grid-template-columns: 1fr 1fr; gap: .65em; transform: rotate(-2deg); }
+  .m-tile { position: relative; aspect-ratio: 1.12; border-radius: .85em; box-shadow: 0 .35em .9em rgba(80, 60, 150, .18); overflow: hidden; display: block; }
+  .m-tile.t1 { background: #FFC7D6; }
+  .m-tile.t1 .c { position: absolute; width: 2.4em; height: 2.4em; border-radius: 50%; background: #fff; left: 1em; top: .9em; }
+  .m-tile.t1 .c::after { content: ''; position: absolute; right: -.7em; bottom: -.5em; width: 1.2em; height: 1.2em; border-radius: 50%; background: #FFD77C; }
+  .m-tile.t2 { background: #FFD77C; }
+  .m-tile.t2 .l { position: absolute; left: 1em; top: 1.1em; width: 2.6em; height: .55em; border-radius: 99px; background: #7C4C12; display: block; }
+  .m-tile.t2 .l.s { top: 2.1em; width: 1.7em; opacity: .5; }
+  .m-tile.t3 { background: #B7D9FF; }
+  .m-tile.t3 .w { position: absolute; left: -1em; right: -1em; bottom: .6em; height: 2.2em; border-radius: 50% 50% 0 0; background: #fff; opacity: .85; }
+  .m-tile.t4 { background: #FFFDF8; }
+  .m-tile.t4 .r { position: absolute; inset: 1em; border-radius: 50%; border: .32em solid #7C5CE0; border-right-color: #FFC7D6; }
+
+  /* ---------------- 响应式 ---------------- */
+  @media (max-width: 1180px) {
+    .mw-spot-info { padding: 20px 22px 20px 26px; }
+    .mw-spot-info h2 { font-size: clamp(32px, 3.6vw, 40px); }
+    .mw-more-head h3 { font-size: 25px; }
+  }
+  @media (max-width: 1024px) {
+    .mw-spot { grid-template-columns: 1fr; gap: 4px; }
+    .mw-spot-cover { min-height: 0; aspect-ratio: 16 / 9; }
+    .mw-spot-info { padding: 16px 18px 18px; }
+    .mw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mw-add { min-height: 280px; }
+    .mw-pager-tip { position: static; margin-left: 12px; }
+    .mw-pager-row { flex-wrap: wrap; gap: 10px; }
+  }
+  @media (max-width: 720px) {
+    .mw-hero-inner { align-items: flex-start; flex-direction: column; }
+    .mw-hero-side { flex-direction: row; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .mw-title { font-size: 48px; }
+    .mw-seal { width: 68px; height: 68px; }
+    .mw-seal b { font-size: 24px; }
+    .mw-title-spark { right: -26px; width: 20px; height: 20px; }
+    .mw-doodle { display: none; }
+    .mw-sun { display: none; }
+    .mw-grid { grid-template-columns: 1fr; }
+    .mw-add { min-height: 190px; }
+    .mw-spot { border-radius: 26px; padding: 9px; }
+    .mw-spot-cover { border-radius: 19px; }
+    .mw-body { padding: 11px 6px 5px; }
+    .mw-title-row h3 { font-size: 20px; }
+    .mw-tabs { gap: 16px; }
+    .mw-tab { font-size: 15px; }
+    .mw-search { width: 100%; }
+    .mw-pager-tip { margin-left: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mw-seal .ring { animation: none; }
+    .mw-card, .mw-cover .mock, .mw-add, .mw-new, .mw-primary, .mw-go, .mw-pg, .mw-add-plus { transition: none; }
+  }
+</style>
+</head>
+<body>
+<svg class="svg-sprite" width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+    <defs>
+      <symbol id="i-star" viewBox="0 0 24 24">
+        <path d="M12 2.6l2.7 6 6.5.6-5 4.4 1.5 6.4L12 16.6 6.3 20l1.5-6.4-5-4.4 6.5-.6z" fill="currentColor" />
+      </symbol>
+      <symbol id="i-star-line" viewBox="0 0 24 24">
+        <path
+          d="M12 3l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.8 6.4 20.1 7.8 13.8 3 9.5l6.4-.6z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24">
+        <path
+          d="M12 1.6c.8 5.5 3 7.7 8.5 8.5v1.8c-5.5.8-7.7 3-8.5 8.5h-1.8c-.8-5.5-3-7.7-8.5-8.5v-1.8c5.5-.8 7.7-3 8.5-8.5z"
+          fill="currentColor"
+        />
+      </symbol>
+      <symbol id="i-heart" viewBox="0 0 24 24">
+        <path
+          d="M12 20.6S3.4 15.4 3.4 9.2A4.7 4.7 0 0 1 12 6.3a4.7 4.7 0 0 1 8.6 2.9c0 6.2-8.6 11.4-8.6 11.4z"
+          fill="currentColor"
+        />
+      </symbol>
+      <symbol id="i-note" viewBox="0 0 24 24">
+        <path
+          d="M9.4 18.1a2.7 2.7 0 1 1-2.2-2.6V5.4l11.4-2.2v11.2a2.7 2.7 0 1 1-2.2-2.6V7.2L9.4 8.8z"
+          fill="currentColor"
+        />
+      </symbol>
+      <symbol id="i-flower" viewBox="0 0 24 24">
+        <g fill="currentColor">
+          <circle cx="12" cy="6" r="3.7" />
+          <circle cx="17.8" cy="10.2" r="3.7" />
+          <circle cx="15.6" cy="17" r="3.7" />
+          <circle cx="8.4" cy="17" r="3.7" />
+          <circle cx="6.2" cy="10.2" r="3.7" />
+        </g>
+        <circle cx="12" cy="12" r="3.1" fill="#fffdf7" />
+      </symbol>
+      <symbol id="i-arrow-r" viewBox="0 0 24 24">
+        <path
+          d="M4 12h15M13 6l6 6-6 6"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-arrow-l" viewBox="0 0 24 24">
+        <path
+          d="M20 12H5M11 6l-6 6 6 6"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24">
+        <path
+          d="M12 20V5M6 11l6-6 6 6"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="6.4" fill="none" stroke="currentColor" stroke-width="2.6" />
+        <path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2.9" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24">
+        <path
+          d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-magic" viewBox="0 0 24 24">
+        <path
+          d="M4 20l10.5-10.5M13 4.5l1.2 2.8 2.8 1.2-2.8 1.2L13 12.5l-1.2-2.8L9 8.5l2.8-1.2zM19 13.5l.7 1.6 1.6.7-1.6.7L19 18l-.7-1.5-1.6-.7 1.6-.7z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="12" height="12" rx="3.2" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <path
+          d="M16 8V6.2A2.2 2.2 0 0 0 13.8 4H6.2A2.2 2.2 0 0 0 4 6.2v7.6A2.2 2.2 0 0 0 6.2 16H8"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+        />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path
+          d="M20 11a8 8 0 1 0-.7 4.6M20 4.5V11h-6.2"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24">
+        <path
+          d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1zM14.5 6.5l3 3"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <path d="M8 10V7.6a4 4 0 0 1 8 0V10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-user" viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <path
+          d="M4.5 20c1-3.6 4-5.4 7.5-5.4s6.5 1.8 7.5 5.4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+        />
+      </symbol>
+      <symbol id="i-home" viewBox="0 0 24 24">
+        <path
+          d="M4 11l8-7 8 7v8.2a1 1 0 0 1-1 1h-4.4v-5.2H9.4v5.2H5a1 1 0 0 1-1-1z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <path d="M12 11v5.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+        <circle cx="12" cy="7.6" r="1.4" fill="currentColor" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path
+          d="M5 12.5l4.5 4.5L19 7"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24">
+        <path
+          d="M4.5 7h15M9.5 7V5h5v2M6.5 7l.8 12.2a1 1 0 0 0 1 .8h7.4a1 1 0 0 0 1-.8L18.5 7M10 11v5.5M14 11v5.5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24">
+        <path
+          d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+        />
+        <circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2" />
+      </symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <path
+          d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+        />
+      </symbol>
+      <symbol id="i-rocket" viewBox="0 0 24 24">
+        <path
+          d="M14 4c3 0 6 3 6 6l-4.2 4.2-2-2L14 4zM13.8 12.2l-2-2L7 11l-2-2 4.3-1.5M11.8 14.2L11 19l-2-2 1.5-4.3M6 15l3 3M4.5 19.5L7 17"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-code" viewBox="0 0 24 24">
+        <path
+          d="M8.5 6L3 12l5.5 6M15.5 6L21 12l-5.5 6M13.5 4l-3 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="7" height="7" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <rect x="13" y="4" width="7" height="7" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <rect x="4" y="13" width="7" height="7" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2" />
+        <rect x="13" y="13" width="7" height="7" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24">
+        <path
+          d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-1.8 0-1.7-1.2-1.9-1.2-3 0-.8.7-1.4 1.6-1.4h2A5 5 0 0 0 21 10c0-4-4-7-9-7z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.1"
+        />
+        <circle cx="7.6" cy="11" r="1.3" fill="currentColor" />
+        <circle cx="10.4" cy="7.4" r="1.3" fill="currentColor" />
+        <circle cx="15" cy="7.6" r="1.3" fill="currentColor" />
+      </symbol>
+      <symbol id="i-msg" viewBox="0 0 24 24">
+        <path
+          d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.4 3.4c-.6.5-1.6.1-1.6-.7z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+        />
+        <circle cx="9" cy="10" r="1.1" fill="currentColor" />
+        <circle cx="12.5" cy="10" r="1.1" fill="currentColor" />
+        <circle cx="16" cy="10" r="1.1" fill="currentColor" />
+      </symbol>
+      <symbol id="i-star-face" viewBox="0 0 24 24">
+        <path d="M12 2.4l2.8 6.2 6.7.6-5 4.5 1.5 6.6L12 16.9 6 20.3l1.5-6.6-5-4.5 6.7-.6z" fill="currentColor" />
+      </symbol>
+    </defs>
+  </svg>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#" aria-label="回到首页" onclick="return false">
+      <span class="brand-badge">
+        <img src="../cg-ai-code-mother-fronted/src/assets/mascot-avatar.jpg" alt="LULU 头像" />
+        <i class="brand-spark"><svg viewBox="0 0 24 24"><use href="#i-spark" /></svg></i>
+      </span>
+      <span class="brand-text"><b>AI 代码生成平台</b></span>
+    </a>
+    <nav class="main-nav" aria-label="主导航">
+      <button class="nav-pill" type="button"><svg viewBox="0 0 24 24"><use href="#i-home" /></svg>首页</button>
+      <button class="nav-pill active" type="button"><svg viewBox="0 0 24 24"><use href="#i-star-face" /></svg>我的作品</button>
+      <button class="nav-pill" type="button"><svg viewBox="0 0 24 24"><use href="#i-heart" /></svg>关于</button>
+    </nav>
+    <div class="topbar-right">
+      <button class="user-chip" type="button">
+        <span class="user-avatar"><img src="../cg-ai-code-mother-fronted/src/assets/mascot-avatar.jpg" alt="" /></span>
+        <span class="user-chip-name">chen</span>
+        <span class="role-tag blue">普通用户</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="mw-page">
+  <!-- 标题带 -->
+  <section class="mw-hero">
+    <div class="mw-shell mw-hero-inner">
+      <div class="mw-hero-copy">
+        <svg class="mw-doodle star" aria-hidden="true"><use href="#i-star" /></svg>
+        <svg class="mw-doodle heart" aria-hidden="true"><use href="#i-heart" /></svg>
+        <span class="mw-kicker"><svg viewBox="0 0 24 24"><use href="#i-spark" /></svg>MY LITTLE SHELTER · 创作小屋</span>
+        <div class="mw-title-row">
+          <h1 class="mw-title">我的<span class="hl">作品</span><svg class="mw-title-spark" aria-hidden="true"><use href="#i-spark" /></svg></h1>
+          <span class="mw-seal" aria-label="共 8 件作品">
+            <svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="3.5 5" /></svg>
+            <span><b>8</b><small>件作品</small></span>
+          </span>
+        </div>
+        <p class="mw-sub">每一件，都是你亲手搭起来的小屋。<b>挑一间，继续添砖加瓦。</b></p>
+      </div>
+
+      <div class="mw-hero-side">
+        <button class="mw-new" type="button">
+          <span class="mw-new-ic"><svg viewBox="0 0 24 24"><use href="#i-plus" /></svg></span>
+          新建作品
+        </button>
+        <span class="mw-hero-note"><svg viewBox="0 0 24 24"><use href="#i-spark" /></svg>一句话，就能再开一间小屋</span>
+      </div>
+    </div>
+    <div class="mw-sun" aria-hidden="true"></div>
+  </section>
+
+  <!-- 筛选 + 搜索 -->
+  <div class="mw-shell">
+    <div class="mw-toolbar">
+      <div class="mw-tabs" role="tablist" aria-label="按上线状态筛选">
+        <button class="mw-tab active" type="button" role="tab" aria-selected="true" data-filter="all">全部 <b>8</b></button>
+        <button class="mw-tab" type="button" role="tab" aria-selected="false" data-filter="on">已上线 <b>3</b></button>
+        <button class="mw-tab" type="button" role="tab" aria-selected="false" data-filter="off">未上线 <b>5</b></button>
+      </div>
+      <label class="mw-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search" /></svg>
+        <input type="text" placeholder="搜索我的作品" aria-label="搜索我的作品" />
+        <kbd>/</kbd>
+      </label>
+    </div>
+  </div>
+
+  <!-- 最近作品 · 主展位 -->
+  <section class="mw-shell mw-spot-wrap" id="spotWrap">
+    <article class="mw-spot">
+      <div class="mw-spot-cover">
+        <div class="mock cv-star" aria-hidden="true">
+          <span class="m-shoot"></span>
+          <span class="m-moon"></span>
+          <div class="m-nav">
+            <span class="m-brand"><svg viewBox="0 0 24 24"><use href="#i-spark" /></svg>星海观测站</span>
+            <span class="m-links"><i></i><i></i><i></i></span>
+            <span class="m-navpill">加入观星团</span>
+          </div>
+          <div class="m-copy">
+            <span class="m-eyebrow">NIGHT SKY CLUB</span>
+            <h4>今晚，<br>去追星星。</h4>
+            <p>实时星图 · 观星笔记 · 星座故事</p>
+            <div class="m-actions">
+              <span class="m-btn">打开今夜星图</span>
+              <span class="m-btn ghost">星座图鉴</span>
+            </div>
+          </div>
+          <span class="m-planet"></span>
+          <span class="m-chip"><i></i>今夜可见 · 猎户座 20:14 升起</span>
+        </div>
+      </div>
+      <div class="mw-spot-info">
+        <div class="mw-spot-tags">
+          <span class="mw-chip ok"><i></i>已上线</span>
+          <span class="mw-chip hot">最近更新</span>
+        </div>
+        <h2>星海观测站<svg class="spark" aria-hidden="true"><use href="#i-spark" /></svg></h2>
+        <div class="mw-quote">
+          <span class="mw-quote-label"><svg viewBox="0 0 24 24"><use href="#i-msg" /></svg>最初的一句话</span>
+          <p>做一个可以查今夜星图、记录观星笔记的小站，晚上打开就像抬头看见整片夜空。</p>
+        </div>
+        <div class="mw-spot-meta">
+          <span class="ava"><img src="../cg-ai-code-mother-fronted/src/assets/mascot-avatar.jpg" alt="" /></span>
+          <b>chen</b>
+          <span class="sep"></span><span>多文件</span>
+          <span class="sep"></span><span>3 天前更新</span>
+        </div>
+        <div class="mw-spot-cta">
+          <button class="mw-primary" type="button">继续创作<svg viewBox="0 0 24 24"><use href="#i-arrow-r" /></svg></button>
+          <span class="mw-spot-hint">点开，继续和 LULU 一起打磨它</span>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <!-- 更多小屋 -->
+  <section class="mw-shell mw-more">
+    <div class="mw-more-head">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flower" /></svg>更多小屋</h3>
+      <span class="mw-more-count" id="moreCount">5 件</span>
+      <span class="mw-sort">按最近更新排序<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up" /></svg></span>
+    </div>
+
+    <div class="mw-grid" id="grid">
+      <!-- 云端甜品店 -->
+      <article class="mw-card" role="button" tabindex="0" data-state="on">
+        <div class="mw-cover">
+          <span class="mw-sticker">NEW</span>
+          <div class="mock cv-bakery" aria-hidden="true">
+            <div class="m-nav">
+              <span class="m-brand">云端甜品店</span>
+              <span class="m-links"><i></i><i></i><i></i></span>
+              <span class="m-navpill">预订</span>
+            </div>
+            <span class="m-tag">今日限定 <b>¥28</b></span>
+            <div class="m-copy">
+              <span class="m-eyebrow">FRESHLY BAKED</span>
+              <h4>今日份<br>小甜饼</h4>
+              <p>奶油草莓 · 焦糖布丁 · 云朵舒芙蕾</p>
+              <div class="m-actions"><span class="m-btn">看看今日菜单</span></div>
+            </div>
+            <div class="m-cake">
+              <span class="spark"><svg viewBox="0 0 24 24"><use href="#i-spark" /></svg></span>
+              <i class="plate"></i><i class="body"></i><i class="top"></i><i class="berry"></i>
+            </div>
+          </div>
+        </div>
+        <div class="mw-body">
+          <div class="mw-title-row">
+            <h3>云端甜品店</h3>
+            <span class="mw-state ok"><i></i>已上线</span>
+            <span class="mw-go"><svg viewBox="0 0 24 24"><use href="#i-arrow-r" /></svg></span>
+          </div>
+          <div class="mw-meta">
+            <span>单文件</span><span class="sep"></span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock" /></svg>
+            <span class="ell">1 天前更新</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 薄荷打卡 -->
+      <article class="mw-card" role="button" tabindex="0" data-state="on">
+        <div class="mw-cover">
+          <div class="mock cv-mint" aria-hidden="true">
+            <div class="m-nav">
+              <span class="m-brand">薄荷打卡</span>
+              <span class="m-links"><i></i><i></i><i></i></span>
+              <span class="m-navpill">今天打卡</span>
+            </div>
+            <div class="m-copy">
+              <span class="m-eyebrow">DAILY MINT · 第 21 天</span>
+              <h4>每天<br>一点点。</h4>
+              <p>习惯记录 · 心情便签 · 小植物养成</p>
+            </div>
+            <div class="m-habit">
+              <div class="h-row"><b>早起喝水</b><small>坚持 12 天</small></div>
+              <div class="h-bar"><i></i></div>
+              <div class="h-dots"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div>
+            </div>
+          </div>
+        </div>
+        <div class="mw-body">
+          <div class="mw-title-row">
+            <h3>薄荷打卡</h3>
+            <span class="mw-state ok"><i></i>已上线</span>
+            <span class="mw-go"><svg viewBox="0 0 24 24"><use href="#i-arrow-r" /></svg></span>
+          </div>
+          <div class="mw-meta">
+            <span>多文件</span><span class="sep"></span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock" /></svg>
+            <span class="ell">5 天前更新</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 街角咖啡菜单 -->
+      <article class="mw-card" role="button" tabindex="0" data-state="off">
+        <div class="mw-cover">
+          <div class="mock cv-coffee" aria-hidden="true">
+            <div class="m-nav">
+              <span class="m-brand">街角咖啡</span>
+              <span class="m-links"><i></i><i></i><i></i></span>
+              <span class="m-navpill">预约座位</span>
+            </div>
+            <div class="m-copy">
+              <span class="m-eyebrow">CORNER COFFEE</span>
+              <h4>转角遇见<br>一杯好咖啡。</h4>
+              <p>手冲 · 拿铁 · 当日甜点</p>
+              <div class="m-actions"><span class="m-btn">看今日豆单</span></div>
+            </div>
+            <div class="m-menu">
+              <div class="mm-head">今日豆单</div>
+              <div class="mm-sub">TODAY'S MENU</div>
+              <div class="mm-row"><span>燕麦拿铁</span><i></i><b>26</b></div>
+              <div class="mm-row"><span>桂花冷萃</span><i></i><b>30</b></div>
+              <div class="mm-row"><span>海盐可颂</span><i></i><b>18</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="mw-body">
+          <div class="mw-title-row">
+            <h3>街角咖啡菜单</h3>
+            <span class="mw-state off"><i></i>未上线</span>
+            <span class="mw-go"><svg viewBox="0 0 24 24"><use href="#i-arrow-r" /></svg></span>
+          </div>
+          <div class="mw-meta">
+            <span>单文件</span><span class="sep"></span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock" /></svg>
+            <span class="ell">8 天前更新</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 山野露营预约 -->
+      <article class="mw-card" role="button" tabindex="0" data-state="off">
+        <div class="mw-cover">
+          <div class="mock cv-camp" aria-hidden="true">
+            <div class="m-nav">
+              <span class="m-brand">山野露营</span>
+              <span class="m-links"><i></i><i></i><i></i></span>
+              <span class="m-navpill">预约营位</span>
+            </div>
+            <div class="m-copy">
+              <span class="m-eyebrow">CAMP IN THE WILD</span>
+              <h4>把周末<br>交给山野。</h4>
+              <p>溪边营位 · 星空帐篷 · 篝火晚会</p>
+              <div class="m-actions"><span class="m-btn">预约营位</span></div>
+            </div>
+            <svg class="m-scene" viewBox="0 0 220 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+              <circle cx="192" cy="22" r="12" fill="#FFE7A8" opacity=".95" />
+              <path d="M0 92 Q 46 64 96 88 T 220 82 V120 H0 Z" fill="#B7D29E" />
+              <path d="M0 106 Q 60 82 122 102 T 220 98 V120 H0 Z" fill="#9FC087" />
+              <g fill="#4F7A3D">
+                <path d="M178 98 l7 -20 l7 20 z" /><path d="M192 100 l5 -15 l5 15 z" /><path d="M168 100 l4 -12 l4 12 z" />
+              </g>
+              <g>
+                <path d="M124 100 L150 62 L176 100 Z" fill="#E0763A" /><path d="M150 62 L160 100 L140 100 Z" fill="#C75F27" />
+                <path d="M150 62 V100" stroke="#FFF3E0" stroke-width="2" /><path d="M120 100 H180" stroke="#FFF3E0" stroke-width="3" stroke-linecap="round" />
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="mw-body">
+          <div class="mw-title-row">
+            <h3>山野露营预约</h3>
+            <span class="mw-state off"><i></i>未上线</span>
+            <span class="mw-go"><svg viewBox="0 0 24 24"><use href="#i-arrow-r" /></svg></span>
+          </div>
+          <div class="mw-meta">
+            <span>单文件</span><span class="sep"></span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock" /></svg>
+            <span class="ell">2 天前更新</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 个人作品集 -->
+      <article class="mw-card" role="button" tabindex="0" data-state="off">
+        <div class="mw-cover">
+          <div class="mock cv-folio" aria-hidden="true">
+            <div class="m-nav">
+              <span class="m-brand">chen.</span>
+              <span class="m-links"><i></i><i></i><i></i></span>
+              <span class="m-navpill">联系我</span>
+            </div>
+            <div class="m-copy">
+              <span class="m-eyebrow">HELLO, I'M CHEN</span>
+              <h4>做一些<br>有温度的设计。</h4>
+              <p>界面设计 · 插画 · 小网站</p>
+              <div class="m-actions"><span class="m-btn">看看作品集</span></div>
+            </div>
+            <div class="m-tiles" aria-hidden="true">
+              <span class="m-tile t1"><i class="c"></i></span>
+              <span class="m-tile t2"><i class="l"></i><i class="l s"></i></span>
+              <span class="m-tile t3"><i class="w"></i></span>
+              <span class="m-tile t4"><i class="r"></i></span>
+            </div>
+          </div>
+        </div>
+        <div class="mw-body">
+          <div class="mw-title-row">
+            <h3>个人作品集</h3>
+            <span class="mw-state off"><i></i>未上线</span>
+            <span class="mw-go"><svg viewBox="0 0 24 24"><use href="#i-arrow-r" /></svg></span>
+          </div>
+          <div class="mw-meta">
+            <span>多文件</span><span class="sep"></span>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock" /></svg>
+            <span class="ell">12 天前更新</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 新建小屋 -->
+      <button class="mw-add" type="button">
+        <span class="mw-add-plus"><svg viewBox="0 0 24 24"><use href="#i-plus" /></svg></span>
+        <b>再建一座小屋</b>
+        <span class="mw-add-sub">一句话，让 LULU 生成新作品</span>
+      </button>
+    </div>
+
+    <div class="mw-pager-row">
+      <div class="mw-pager" role="navigation" aria-label="分页">
+        <button class="mw-pg" type="button" disabled aria-label="上一页"><svg viewBox="0 0 24 24"><use href="#i-arrow-l" /></svg></button>
+        <button class="mw-pg active" type="button" aria-current="page">1</button>
+        <button class="mw-pg" type="button">2</button>
+        <button class="mw-pg" type="button" aria-label="下一页"><svg viewBox="0 0 24 24"><use href="#i-arrow-r" /></svg></button>
+      </div>
+      <span class="mw-pager-tip">
+        共 8 件 · 每页
+        <select aria-label="每页数量"><option>6</option><option>12</option><option>20</option></select>
+        件
+      </span>
+    </div>
+  </section>
+
+  <footer class="mw-footer">
+    Copyright © 2026 <b>我是帅噜</b><span class="foot-sep">·</span>AI 代码生成平台
+  </footer>
+</main>
+
+<script>
+  // 预览交互：筛选标签 / 分页高亮（仅演示）
+  const tabs = [...document.querySelectorAll('.mw-tab')]
+  const cards = [...document.querySelectorAll('.mw-card')]
+  const spotWrap = document.getElementById('spotWrap')
+  const moreCount = document.getElementById('moreCount')
+
+  function applyFilter(key) {
+    tabs.forEach((t) => {
+      const on = t.dataset.filter === key
+      t.classList.toggle('active', on)
+      t.setAttribute('aria-selected', on ? 'true' : 'false')
+    })
+    spotWrap.style.display = key === 'off' ? 'none' : ''
+    let visible = 0
+    cards.forEach((c) => {
+      const show = key === 'all' || c.dataset.state === key
+      c.style.display = show ? '' : 'none'
+      if (show) visible++
+    })
+    moreCount.textContent = visible + ' 件'
+  }
+  tabs.forEach((t) => t.addEventListener('click', () => applyFilter(t.dataset.filter)))
+
+  const pgs = [...document.querySelectorAll('.mw-pg')]
+  pgs.forEach((p) => {
+    if (p.disabled || !/^\d+$/.test(p.textContent.trim())) return
+    p.addEventListener('click', () => {
+      pgs.forEach((x) => x.classList.remove('active'))
+      p.classList.add('active')
+    })
+  })
+</script>
+</body>
+</html>

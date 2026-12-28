@@ -104,7 +104,7 @@ onMounted(fetchUsers)
 </script>
 
 <template>
-  <div class="page-wide page-wide-md">
+  <div class="page-wide page-admin">
     <div class="page-head">
       <span class="head-badge pink"><AppIcon name="user" /></span>
       <div class="page-head-text">

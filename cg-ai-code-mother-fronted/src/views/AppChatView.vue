@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
 import AppIcon from '@/components/AppIcon.vue'
+import AppEditModal from '@/components/AppEditModal.vue'
 import mascotAvatar from '@/assets/mascot-avatar.jpg'
 import { useAppDisplay } from '@/composables/useAppDisplay'
 import { highlightCode, codeKind } from '@/composables/useCodeHighlight'
@@ -224,6 +225,20 @@ const deployActionText = computed(() => {
 const deployIcon = computed(() => {
   if (deployStatus.value === 'DEPLOYED' || deployStatus.value === 'FAILED') return 'refresh'
   return 'rocket'
+})
+
+/** 部署按钮悬浮说明：解释「重新部署」是把最新代码更新到同一个线上链接 */
+const deployHint = computed(() => {
+  switch (deployStatus.value) {
+    case 'DEPLOYED':
+      return '重新部署：把最新生成的代码同步到线上网站，访问链接保持不变'
+    case 'DEPLOYING':
+      return '正在部署，请稍候片刻'
+    case 'FAILED':
+      return '上次部署失败了，点击重新尝试部署'
+    default:
+      return '把当前生成的网站发布到线上，生成一个可分享的访问链接'
+  }
 })
 
 const canDeploy = computed(
@@ -584,9 +599,16 @@ async function submitRename() {
   }
 }
 
+// 修改应用信息：在当前页弹出编辑弹窗，不跳转独立编辑页
+const editVisible = ref(false)
+
 function editApp() {
   detailVisible.value = false
-  router.push(`/app/edit/${appId}?from=chat`)
+  editVisible.value = true
+}
+
+function onAppSaved(updated: PlatformApp) {
+  app.value = { ...(app.value || updated), ...updated }
 }
 </script>
 
@@ -627,6 +649,7 @@ function editApp() {
           type="button"
           class="btn btn-primary btn-sm"
           :class="{ 'is-loading': deploying }"
+          :title="deployHint"
           :disabled="!canDeploy || deploying"
           @click="handleDeploy"
         >
@@ -738,7 +761,6 @@ function editApp() {
               </button>
             </div>
           </div>
-          <p class="disclaimer">AI 生成内容可能存在偏差，请在使用前检查</p>
         </div>
       </section>
 
@@ -786,26 +808,16 @@ function editApp() {
             </div>
           </div>
         </div>
-
-        <div v-if="deployStatus === 'DEPLOYED' && deployUrl" class="deploy-link-card sticker">
-          <span class="link-emoji"><AppIcon name="globe" /></span>
-          <div class="link-text">
-            <span class="link-label">恭喜！应用已上线</span>
-            <code>{{ deployUrl }}</code>
-          </div>
-          <button type="button" class="btn btn-ghost btn-sm" @click="copyDeployUrl">
-            <AppIcon name="copy" />复制
-          </button>
-        </div>
-
-        <p class="preview-tip">
-          <img :src="mascotAvatar" alt="" />
-          <span>小提示：生成后点「立即部署」，就能生成一个可以分享给朋友的链接啦</span>
-        </p>
       </section>
     </div>
 
-    <a-modal v-model:open="detailVisible" title="应用详情" :footer="null" width="560px">
+    <a-modal
+      v-model:open="detailVisible"
+      title="应用详情"
+      :footer="null"
+      width="920px"
+      wrap-class-name="app-detail-modal"
+    >
       <div v-if="app" class="app-detail">
         <dl class="meta-list">
           <div>
@@ -833,14 +845,6 @@ function editApp() {
             </dd>
           </div>
           <div>
-            <dt>部署状态</dt>
-            <dd>
-              <span class="status-tag sm" :class="deployClass(deployStatus)">
-                <i></i>{{ deployStatusText }}
-              </span>
-            </dd>
-          </div>
-          <div>
             <dt>精选优先级</dt>
             <dd>{{ app.priority ?? 0 }}</dd>
           </div>
@@ -853,6 +857,23 @@ function editApp() {
             <dd>{{ formatTime(app.updateTime) }}</dd>
           </div>
         </dl>
+
+        <div class="deploy-panel" :class="{ live: deployStatus === 'DEPLOYED' && deployUrl }">
+          <div class="deploy-panel-head">
+            <span class="deploy-panel-label">部署状态</span>
+            <span class="status-tag sm" :class="deployClass(deployStatus)">
+              <i></i>{{ deployStatusText }}
+            </span>
+          </div>
+          <div v-if="deployStatus === 'DEPLOYED' && deployUrl" class="deploy-panel-link">
+            <code>{{ deployUrl }}</code>
+            <button type="button" class="mini-icon-btn copy-mini" aria-label="复制链接" @click="copyDeployUrl">
+              <AppIcon name="copy" />
+            </button>
+          </div>
+          <p v-else class="deploy-panel-empty">还没有部署，回到工作台点「立即部署」后，这里会显示可分享的网址。</p>
+        </div>
+
         <div class="detail-actions">
           <button type="button" class="btn btn-ghost btn-sm" @click="editApp">
             <AppIcon name="edit" />修改
@@ -863,6 +884,8 @@ function editApp() {
         </div>
       </div>
     </a-modal>
+
+    <AppEditModal v-model:open="editVisible" :app="app" @saved="onAppSaved" />
 
     <a-modal
       v-model:open="renameVisible"

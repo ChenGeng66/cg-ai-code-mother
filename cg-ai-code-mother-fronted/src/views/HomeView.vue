@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import AppCover from '@/components/AppCover.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import CutePager from '@/components/CutePager.vue'
 import mascotAvatar from '@/assets/mascot-avatar.jpg'
 import mascotImg from '@/assets/mascot.jpg'
-import { createPlatformAppApi, listFeaturedApi, listMineApi } from '@/api/app'
+import { createPlatformAppApi, listFeaturedApi } from '@/api/app'
 import { useAppDisplay } from '@/composables/useAppDisplay'
 import { useUserStore } from '@/stores/user'
 import type { PlatformApp } from '@/types/app'
 import type { PageResult } from '@/types/user'
 
+const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
-const { deployText, deployClass, avatarClass } = useAppDisplay()
+const { avatarClass } = useAppDisplay()
 
 const initPrompt = ref('')
 const creating = ref(false)
@@ -23,11 +24,9 @@ const promptInput = ref<HTMLTextAreaElement | null>(null)
 const promptShake = ref(false)
 const activeExample = ref('')
 
-const mineQuery = reactive({ appName: '', pageNum: 1, pageSize: 6 })
-const featuredQuery = reactive({ appName: '', pageNum: 1, pageSize: 6 })
-const mineResult = ref<PageResult<PlatformApp>>({ total: 0, records: [] })
+/** 精选案例：固定每页 3 件，桌面宽屏一行展示 */
+const featuredQuery = reactive({ appName: '', pageNum: 1, pageSize: 3 })
 const featuredResult = ref<PageResult<PlatformApp>>({ total: 0, records: [] })
-const mineLoading = ref(false)
 const featuredLoading = ref(false)
 
 const examples = [
@@ -57,25 +56,10 @@ let exampleTimer: ReturnType<typeof setTimeout> | undefined
 let shakeTimer: ReturnType<typeof setTimeout> | undefined
 
 const isLogin = computed(() => userStore.isLogin && Boolean(userStore.user))
-const year = new Date().getFullYear()
-
-const currentUserName = computed(
-  () => userStore.user?.userName?.trim() || userStore.user?.userAccount?.trim() || '我',
-)
-const currentUserAvatar = computed(() => userStore.user?.userAvatar || '')
 
 function authorInitial(name: string) {
   const text = name.trim()
   return text ? text.slice(0, 1).toUpperCase() : 'U'
-}
-
-/** 我的作品：优先应用返回的作者信息，缺失时回退当前登录用户 */
-function mineAuthorName(app: PlatformApp) {
-  return app.userName?.trim() || currentUserName.value
-}
-
-function mineAuthorAvatar(app: PlatformApp) {
-  return app.userAvatar || currentUserAvatar.value
 }
 
 /** 精选案例：作者信息来自后端回填 */
@@ -83,29 +67,25 @@ function featuredAuthorName(app: PlatformApp) {
   return app.userName?.trim() || `用户 ${app.userId ?? ''}`.trim()
 }
 
-function isRecent(value?: string | null) {
-  if (!value) return false
-  const t = new Date(value).getTime()
-  return !Number.isNaN(t) && Date.now() - t < 3 * 24 * 3600 * 1000
-}
-
 watch(
   () => userStore.isLogin,
   (loggedIn) => {
     if (loggedIn) {
-      void loadMine()
       void loadFeatured()
     } else {
-      mineResult.value = { total: 0, records: [] }
+      featuredQuery.pageNum = 1
       featuredResult.value = { total: 0, records: [] }
     }
   },
 )
 
-onMounted(() => {
-  if (isLogin.value) {
-    void loadMine()
-    void loadFeatured()
+onMounted(async () => {
+  if (isLogin.value) void loadFeatured()
+  // 从「我的作品」点「新建作品」回来：聚焦输入框并清理 query
+  if (route.query.create) {
+    await nextTick()
+    focusPrompt()
+    void router.replace({ path: '/', query: {} })
   }
 })
 
@@ -162,36 +142,11 @@ function fillExample(example: { label: string; fill: string }) {
   promptInput.value?.focus()
 }
 
-function handleUpload() {
-  message.info('当前版本暂不支持上传附件，请先用文字描述需求')
-}
-
-function handleOptimize() {
-  promptInput.value?.focus()
-  message.info('请描述希望优化的风格、布局或交互，AI 会在对话页继续完善')
-}
-
 function requireLogin() {
   if (isLogin.value) return true
-  message.info('登录后查看你的应用')
+  message.info('登录后查看精选应用')
   router.push({ path: '/login', query: { redirect: '/' } })
   return false
-}
-
-async function loadMine() {
-  if (!requireLogin()) return
-  mineLoading.value = true
-  try {
-    mineResult.value = await listMineApi(
-      mineQuery.appName.trim() || undefined,
-      mineQuery.pageNum,
-      mineQuery.pageSize,
-    )
-  } catch {
-    // 请求层已统一提示错误
-  } finally {
-    mineLoading.value = false
-  }
 }
 
 async function loadFeatured() {
@@ -210,38 +165,14 @@ async function loadFeatured() {
   }
 }
 
-function searchMine() {
-  mineQuery.pageNum = 1
-  void loadMine()
-}
-
 function searchFeatured() {
   featuredQuery.pageNum = 1
   void loadFeatured()
 }
 
-function changeMinePage(page: number) {
-  mineQuery.pageNum = page
-  void loadMine()
-}
-
-function changeMineSize() {
-  mineQuery.pageNum = 1
-  void loadMine()
-}
-
 function changeFeaturedPage(page: number) {
   featuredQuery.pageNum = page
   void loadFeatured()
-}
-
-function changeFeaturedSize() {
-  featuredQuery.pageNum = 1
-  void loadFeatured()
-}
-
-function openMine(app: PlatformApp) {
-  router.push(`/app/chat/${app.id}`)
 }
 
 function openFeatured(app: PlatformApp) {
@@ -254,7 +185,7 @@ function focusPrompt() {
 </script>
 
 <template>
-  <div class="home-page">
+  <div class="home-page home-screen">
     <div class="hero">
       <svg class="doodle float-a c-honey" style="left: 3%; top: 12%; width: 34px" viewBox="0 0 24 24">
         <use href="#i-star" />
@@ -321,14 +252,6 @@ function focusPrompt() {
               @keydown.enter.exact.prevent="handleCreate"
             />
             <div class="prompt-toolbar">
-              <div class="prompt-tools">
-                <button type="button" class="tool-chip" :disabled="creating" @click="handleUpload">
-                  <AppIcon name="upload" />上传
-                </button>
-                <button type="button" class="tool-chip" :disabled="creating" @click="handleOptimize">
-                  <AppIcon name="magic" />帮我优化
-                </button>
-              </div>
               <span class="prompt-count"><b>{{ initPrompt.length }}</b> / 2000</span>
               <button
                 type="button"
@@ -398,111 +321,16 @@ function focusPrompt() {
           <span class="doodle hand-cut art-cut">CUT!</span>
         </div>
       </div>
-      <div class="scallop scallop-down"></div>
     </div>
 
-    <!-- 我的作品 -->
-    <section class="works">
-      <div class="section-head">
-        <div class="section-title-group">
-          <h2 class="section-title">
-            我的作品<span class="count-bubble">{{ mineResult.total }}</span>
-          </h2>
-          <p class="section-sub">继续打磨你的每一个想法，它们都在慢慢长大</p>
-        </div>
-        <div class="search-pill">
-          <AppIcon name="search" />
-          <input
-            v-model="mineQuery.appName"
-            type="text"
-            placeholder="搜索我的应用"
-            aria-label="搜索我的应用"
-            @keyup.enter="searchMine"
-          />
-          <button type="button" @click="searchMine">搜一下</button>
-        </div>
-      </div>
-
-      <div v-if="!isLogin" class="home-state">
-        <img :src="mascotAvatar" alt="LULU" />
-        <h3>登录后查看你的作品</h3>
-        <p>登录之后，你创建的每一个小网站都会乖乖待在这里，随时可以回来继续打磨。</p>
-        <button type="button" class="btn btn-primary" @click="requireLogin">
-          <AppIcon name="user" />去登录
-        </button>
-      </div>
-      <div v-else-if="mineLoading" class="home-loading">
-        <span class="m-typing"><i></i><i></i><i></i></span>
-        LULU 正在翻作品集…
-      </div>
-      <div v-else-if="mineResult.records.length" class="app-grid">
-        <article
-          v-for="app in mineResult.records"
-          :key="app.id"
-          class="app-card sticker"
-          role="button"
-          tabindex="0"
-          @click="openMine(app)"
-          @keydown.enter="openMine(app)"
-        >
-          <AppCover :name="app.appName" :cover="app.cover" :seed="app.id">
-            <span class="status-tag" :class="deployClass(app.deployStatus)">
-              <i></i>{{ deployText(app.deployStatus) }}
-            </span>
-            <span v-if="isRecent(app.createTime)" class="cover-sticker cs-honey">NEW</span>
-          </AppCover>
-          <div class="app-body">
-            <div class="app-author">
-              <span class="app-author-ava" :class="avatarClass(app.userId || userStore.user?.id)">
-                <img v-if="mineAuthorAvatar(app)" :src="mineAuthorAvatar(app)" alt="" />
-                <template v-else>{{ authorInitial(mineAuthorName(app)) }}</template>
-              </span>
-              <div class="app-author-text">
-                <h3>{{ app.appName }}</h3>
-                <p class="app-author-name">{{ mineAuthorName(app) }}</p>
-              </div>
-            </div>
-          </div>
-        </article>
-      </div>
-      <div v-else class="home-state">
-        <img :src="mascotAvatar" alt="LULU" />
-        <h3>还没有作品，从一句话开始吧</h3>
-        <p>在上面告诉 LULU 你想做什么样的网站，它会立刻陪你把它做出来。</p>
-        <button type="button" class="btn btn-primary" @click="focusPrompt">
-          <AppIcon name="spark" />写一句话开始创作
-        </button>
-      </div>
-
-      <div v-if="mineResult.total > 0" class="pager-row">
-        <CutePager
-          :current="mineQuery.pageNum"
-          :page-size="mineQuery.pageSize"
-          :total="mineResult.total"
-          @change="changeMinePage"
-        />
-        <span class="pager-tip">
-          共 {{ mineResult.total }} 个作品 · 每页
-          <select v-model.number="mineQuery.pageSize" class="input pager-size" aria-label="每页数量" @change="changeMineSize">
-            <option :value="6">6</option>
-            <option :value="12">12</option>
-            <option :value="20">20</option>
-          </select>
-          个
-        </span>
-      </div>
-    </section>
-
-    <!-- 精选案例 -->
-    <section class="works works-featured">
-      <div class="scallop scallop-up gold"></div>
+    <!-- 精选案例：桌面宽屏一行 3 张，分页切换 -->
+    <section class="works works-featured home-featured">
       <div class="works-featured-inner">
-        <div class="section-head">
+        <div class="section-head featured-head">
           <div class="section-title-group">
             <h2 class="section-title">
               精选案例<span class="count-bubble pink">{{ featuredResult.total }}</span>
             </h2>
-            <p class="section-sub">发现社区里的好想法与好设计，点开就能直接体验</p>
           </div>
           <div class="search-pill">
             <AppIcon name="search" />
@@ -539,7 +367,7 @@ function focusPrompt() {
             @click="openFeatured(app)"
             @keydown.enter="openFeatured(app)"
           >
-            <AppCover :name="app.appName" :cover="app.cover" :seed="app.id">
+            <AppCover :name="app.appName" :cover="app.cover">
               <span class="featured-ribbon"><AppIcon name="star" />精选</span>
             </AppCover>
             <div class="app-body">
@@ -562,51 +390,15 @@ function focusPrompt() {
           <p>把好作品部署上线，说不定下一个被精选的就是它。</p>
         </div>
 
-        <div v-if="featuredResult.total > 0" class="pager-row">
+        <div v-if="featuredResult.total > 0" class="pager-row featured-pager">
           <CutePager
             :current="featuredQuery.pageNum"
             :page-size="featuredQuery.pageSize"
             :total="featuredResult.total"
             @change="changeFeaturedPage"
           />
-          <span class="pager-tip">
-            共 {{ featuredResult.total }} 个精选 · 每页
-            <select
-              v-model.number="featuredQuery.pageSize"
-              class="input pager-size"
-              aria-label="每页数量"
-              @change="changeFeaturedSize"
-            >
-              <option :value="6">6</option>
-              <option :value="12">12</option>
-              <option :value="20">20</option>
-            </select>
-            个
-          </span>
         </div>
       </div>
     </section>
-
-    <footer class="home-footer">
-      <div class="footer-doodles">
-        <svg class="doodle float-a c-honey" style="left: 8%; top: 22%; width: 30px" viewBox="0 0 24 24">
-          <use href="#i-star" />
-        </svg>
-        <svg class="doodle float-b c-pink" style="left: 20%; bottom: 20%; width: 24px" viewBox="0 0 24 24">
-          <use href="#i-heart" />
-        </svg>
-        <svg class="doodle float-c c-blue" style="right: 10%; top: 24%; width: 30px" viewBox="0 0 24 24">
-          <use href="#i-note" />
-        </svg>
-        <svg class="doodle float-a c-honey" style="right: 22%; bottom: 22%; width: 24px" viewBox="0 0 24 24">
-          <use href="#i-spark" />
-        </svg>
-      </div>
-      <div class="footer-inner">
-        <img class="footer-mascot" :src="mascotAvatar" alt="LULU" />
-        <p class="footer-slogan">用一句话，让想法成为现实</p>
-        <p class="footer-meta">Copyright © {{ year }} 我是帅噜 · AI 代码生成平台</p>
-      </div>
-    </footer>
   </div>
 </template>

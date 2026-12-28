@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import AppIcon from '@/components/AppIcon.vue'
+import AppEditModal from '@/components/AppEditModal.vue'
 import mascotAvatar from '@/assets/mascot-avatar.jpg'
 import {
   getAdminAppApi,
@@ -92,33 +93,19 @@ function refreshPreview() {
   message.success('预览已刷新')
 }
 
-async function copyLink() {
-  if (!app.value?.deployUrl) return
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(app.value.deployUrl)
-    } else {
-      const textarea = document.createElement('textarea')
-      textarea.value = app.value.deployUrl
-      textarea.style.position = 'fixed'
-      textarea.style.opacity = '0'
-      document.body.appendChild(textarea)
-      textarea.select()
-      document.execCommand('copy')
-      document.body.removeChild(textarea)
-    }
-    message.success('链接已复制，快去分享给朋友吧')
-  } catch {
-    message.warning('复制失败，请手动选中链接复制')
-  }
-}
-
 function enterChat() {
   router.push(`/app/chat/${appId}`)
 }
 
+// 编辑应用信息：在当前页弹出编辑弹窗，不跳转独立编辑页
+const editVisible = ref(false)
+
 function editApp() {
-  router.push(`/app/edit/${appId}`)
+  editVisible.value = true
+}
+
+function onAppSaved(updated: PlatformApp) {
+  app.value = { ...(app.value || updated), ...updated }
 }
 
 function goBack() {
@@ -127,7 +114,7 @@ function goBack() {
 </script>
 
 <template>
-  <div class="page-narrow">
+  <div class="platform-detail">
     <div class="page-head">
       <button type="button" class="round-btn" aria-label="返回" @click="goBack">
         <AppIcon name="arrow-l" />
@@ -229,14 +216,6 @@ function goBack() {
               </dd>
             </div>
             <div>
-              <dt>部署状态</dt>
-              <dd>
-                <span class="status-tag sm" :class="deployClass(app.deployStatus)">
-                  <i></i>{{ deployText(app.deployStatus) }}
-                </span>
-              </dd>
-            </div>
-            <div>
               <dt>精选优先级</dt>
               <dd class="meta-stars">
                 <AppIcon v-for="n in Math.min(priority, 5)" :key="n" name="star" />
@@ -252,16 +231,6 @@ function goBack() {
               <dd>{{ formatTime(app.updateTime || app.editTime) }}</dd>
             </div>
           </dl>
-
-          <div v-if="app.deployUrl && app.deployStatus === 'DEPLOYED'" class="link-box">
-            <span class="link-box-label">线上访问地址</span>
-            <div class="link-box-row">
-              <code>{{ app.deployUrl }}</code>
-              <button type="button" class="mini-icon-btn copy-mini" aria-label="复制链接" @click="copyLink">
-                <AppIcon name="copy" />
-              </button>
-            </div>
-          </div>
 
           <div v-if="!isOwner && !userStore.isAdmin" class="permission-note">
             <AppIcon name="info" />
@@ -296,5 +265,7 @@ function goBack() {
         </div>
       </aside>
     </div>
+
+    <AppEditModal v-model:open="editVisible" :app="app" @saved="onAppSaved" />
   </div>
 </template>

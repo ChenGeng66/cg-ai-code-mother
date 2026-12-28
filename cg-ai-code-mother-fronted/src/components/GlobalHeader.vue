@@ -20,7 +20,7 @@ const userStore = useUserStore()
 const menuItems = computed<MenuItemConfig[]>(() => {
   const items: MenuItemConfig[] = [
     { key: 'home', label: '首页', path: '/', icon: 'home' },
-    { key: 'about', label: '关于', path: '/about', icon: 'heart' },
+    { key: 'myWorks', label: '我的作品', path: '/my-works', icon: 'star-face' },
   ]
   if (userStore.isAdmin) {
     items.push({ key: 'adminApp', label: '应用管理', path: '/admin/app', icon: 'grid' })
@@ -32,7 +32,7 @@ const menuItems = computed<MenuItemConfig[]>(() => {
 const activeKey = computed(() => {
   const current = route.path
   if (current === '/') return 'home'
-  if (current.startsWith('/about')) return 'about'
+  if (current.startsWith('/my-works')) return 'myWorks'
   if (current.startsWith('/admin/app')) return 'adminApp'
   if (current.startsWith('/admin/user')) return 'adminUser'
   return ''
@@ -73,7 +73,6 @@ function goRegister() {
         </span>
         <span class="brand-text">
           <b>AI 代码生成平台</b>
-          <small>CAPY LULU · 创作小屋</small>
         </span>
       </a>
 
@@ -134,22 +133,18 @@ function goRegister() {
   height: 100%;
   color: #8a5e25;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 17px;
   line-height: 1;
 }
 
 .user-chip-name {
-  max-width: 120px;
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 @media (max-width: 768px) {
-  .brand-text small {
-    display: none;
-  }
-
   .nav-pill {
     padding: 8px 10px;
     font-size: 13px;
