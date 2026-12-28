@@ -1,6 +1,6 @@
 package com.cg.cgaicodemother.config;
 
-import com.cg.cgaicodemother.interceptor.JwtAuthInterceptor;
+import com.cg.cgaicodemother.interceptor.SessionAuthInterceptor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -20,18 +20,18 @@ import java.nio.file.Paths;
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
 
-    private final JwtAuthInterceptor jwtAuthInterceptor;
+    private final SessionAuthInterceptor sessionAuthInterceptor;
     private final String uploadDir;
 
-    public WebMvcConfig(JwtAuthInterceptor jwtAuthInterceptor,
+    public WebMvcConfig(SessionAuthInterceptor sessionAuthInterceptor,
                         @Value("${app.upload.dir:./uploads}") String uploadDir) {
-        this.jwtAuthInterceptor = jwtAuthInterceptor;
+        this.sessionAuthInterceptor = sessionAuthInterceptor;
         this.uploadDir = uploadDir;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(jwtAuthInterceptor)
+        registry.addInterceptor(sessionAuthInterceptor)
                 .addPathPatterns("/**")
                 .excludePathPatterns(
                         "/user/register",

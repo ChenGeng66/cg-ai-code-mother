@@ -25,6 +25,7 @@ const menuItems = computed<MenuItemConfig[]>(() => {
   if (userStore.isAdmin) {
     items.push({ key: 'adminApp', label: '应用管理', path: '/admin/app', icon: 'grid' })
     items.push({ key: 'adminUser', label: '用户管理', path: '/admin/user', icon: 'user' })
+    items.push({ key: 'adminChat', label: '对话监管', path: '/admin/chat', icon: 'msg' })
   }
   return items
 })
@@ -35,6 +36,7 @@ const activeKey = computed(() => {
   if (current.startsWith('/my-works')) return 'myWorks'
   if (current.startsWith('/admin/app')) return 'adminApp'
   if (current.startsWith('/admin/user')) return 'adminUser'
+  if (current.startsWith('/admin/chat')) return 'adminChat'
   return ''
 })
 

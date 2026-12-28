@@ -54,7 +54,9 @@ public enum ErrorCode {
     /** 部署 / 下线失败（对齐 HTTP 500，业务细分） */
     DEPLOY_ERROR(50013, "部署失败，请稍后重试"),
     /** 第三方服务调用失败（对齐 HTTP 502，业务细分） */
-    THIRD_PARTY_ERROR(50200, "第三方服务调用失败");
+    THIRD_PARTY_ERROR(50200, "第三方服务调用失败"),
+    /** 会话服务（Redis）不可用，fail-closed 不放行（对齐 HTTP 503，业务细分） */
+    SESSION_UNAVAILABLE(50300, "会话服务不可用，请稍后重试");
 
     /** 错误码 */
     private final int code;

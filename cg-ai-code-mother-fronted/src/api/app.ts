@@ -2,13 +2,15 @@ import { http } from '@/api/request'
 import { TOKEN_KEY } from '@/api/request'
 import type { PageResult } from '@/types/user'
 import type {
+  AdminChatMessage,
+  AdminChatQueryParams,
   AppAdminQueryParams,
   AppAdminUpdatePayload,
   AppDetail,
   AppFile,
   AppInfo,
   AppUpdatePayload,
-  ChatMessage,
+  ChatHistoryPage,
   CreateAppPayload,
   DeployVO,
   GenerateMode,
@@ -202,9 +204,11 @@ export function getPlatformSourceApi(appId: number) {
   return http.get<AppFile[]>(`/app/manage/${appId}/source`)
 }
 
-/** 对话历史 */
-export function getMessagesApi(appId: number) {
-  return http.get<ChatMessage[]>(`/app/chat/${appId}/messages`)
+/** 对话历史（游标分页，时间正序）：不传 lastId = 最新一页，否则加载更早一页 */
+export function getMessagesApi(appId: number, lastId?: number, size = 10) {
+  return http.get<ChatHistoryPage>(`/app/chat/${appId}/messages`, {
+    params: { lastId, size },
+  })
 }
 
 /**
@@ -262,4 +266,18 @@ export function featureAdminAppApi(appId: number) {
 /** 管理员强制下线任意应用（后端约定：管理员只强制下线，不代为部署） */
 export function offlineAdminAppApi(appId: number) {
   return http.post<boolean>(`/admin/app/${appId}/offline`)
+}
+
+/* ========== 管理员对话监管（/admin/chat，只读） ========== */
+
+/** 管理员全局消息列表（时间降序分页，支持按应用 id 精确 / 应用名称模糊筛选） */
+export function listAdminChatMessagesApi(params: AdminChatQueryParams) {
+  return http.get<PageResult<AdminChatMessage>>('/admin/chat/messages', { params })
+}
+
+/** 管理员查看指定应用对话历史（只读游标分页，时间正序） */
+export function getAdminAppMessagesApi(appId: number, lastId?: number, size = 10) {
+  return http.get<ChatHistoryPage>(`/admin/chat/${appId}/messages`, {
+    params: { lastId, size },
+  })
 }

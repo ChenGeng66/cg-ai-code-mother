@@ -56,6 +56,15 @@ public class GlobalExceptionHandler {
         return Result.error(ErrorCode.PARAMS_ERROR, message);
     }
 
+    /** 请求参数类型不匹配（如 lastId / size 传了非数字） */
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public Result<Boolean> handleTypeMismatchException(
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException e,
+            HttpServletRequest request) {
+        log.warn("请求参数类型错误, uri={}, name={}", request.getRequestURI(), e.getName());
+        return Result.error(ErrorCode.PARAMS_ERROR, "请求参数类型错误: " + e.getName());
+    }
+
     /** 请求体缺失或 JSON 格式错误 */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Result<Boolean> handleNotReadableException(HttpMessageNotReadableException e, HttpServletRequest request) {

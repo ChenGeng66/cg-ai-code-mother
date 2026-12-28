@@ -61,6 +61,7 @@ public interface AppGenerator {
      * 继续修改（single 模式）：在已有单个 HTML 基础上按修改需求重新生成完整代码。
      *
      * @param currentCode 当前应用代码（JSON 文件数组）
+     * @param memory      历史对话记忆（最近成功轮次摘要，无历史时为占位文案）
      * @param requirement 本次修改需求
      * @return 流式 token 句柄
      */
@@ -69,17 +70,22 @@ public interface AppGenerator {
             当前应用代码（JSON 文件数组）：
             {{currentCode}}
 
+            历史对话记忆（此前成功轮次，按时间从早到晚；仅用于理解迭代意图，若与当前代码或本次修改需求冲突，以当前代码和本次修改需求为准）：
+            {{memory}}
+
             本次修改需求：{{requirement}}
 
             请在当前代码基础上修改，输出修改后的完整代码（不是增量补丁），并严格按系统提示约定的 JSON Schema 输出合法 JSON。
             """)
     TokenStream modifySingle(@V("currentCode") String currentCode,
+                             @V("memory") String memory,
                              @V("requirement") String requirement);
 
     /**
      * 继续修改（multi 模式）：在已有三文件基础上按修改需求重新生成完整代码。
      *
      * @param currentCode 当前应用代码（JSON 文件数组）
+     * @param memory      历史对话记忆（最近成功轮次摘要，无历史时为占位文案）
      * @param requirement 本次修改需求
      * @return 流式 token 句柄
      */
@@ -88,10 +94,14 @@ public interface AppGenerator {
             当前应用代码（JSON 文件数组）：
             {{currentCode}}
 
+            历史对话记忆（此前成功轮次，按时间从早到晚；仅用于理解迭代意图，若与当前代码或本次修改需求冲突，以当前代码和本次修改需求为准）：
+            {{memory}}
+
             本次修改需求：{{requirement}}
 
             请在当前代码基础上修改，输出修改后的完整代码（不是增量补丁），并严格按系统提示约定的 JSON Schema 输出合法 JSON。
             """)
     TokenStream modifyMulti(@V("currentCode") String currentCode,
+                            @V("memory") String memory,
                             @V("requirement") String requirement);
 }
