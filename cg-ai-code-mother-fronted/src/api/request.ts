@@ -90,3 +90,72 @@ function del<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
 }
 
 export const http = { get, post, delete: del }
+
+/**
+ * 带登录态的二进制下载（fetch 实现，绕过 Result 解包拦截器）。
+ * 成功返回 Blob + 解析自 Content-Disposition 的文件名；失败（JSON Result）统一提示并抛出 ApiError。
+ */
+export async function downloadBlob(
+  url: string,
+  fallbackName: string,
+): Promise<{ blob: Blob; filename: string }> {
+  const token = localStorage.getItem(TOKEN_KEY)
+  let response: Response
+  try {
+    response = await fetch(`/api${url}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+  } catch {
+    message.error('网络异常，请稍后重试')
+    throw new ApiError(50000, '网络异常，请稍后重试')
+  }
+  const contentType = response.headers.get('Content-Type') || ''
+  if (!response.ok || contentType.includes('application/json')) {
+    let code = response.status || 50000
+    let msg = '下载失败，请稍后重试'
+    try {
+      const data = (await response.json()) as { code?: number; message?: string }
+      if (typeof data.code === 'number') code = data.code
+      if (data.message) msg = data.message
+    } catch {
+      // 非 JSON 错误响应，保留默认文案
+    }
+    if (code === 40100) {
+      localStorage.removeItem(TOKEN_KEY)
+      message.error('登录已失效，请重新登录')
+      window.location.href = '/login'
+    } else {
+      message.error(msg)
+    }
+    throw new ApiError(code, msg)
+  }
+  const blob = await response.blob()
+  const filename = parseDispositionFilename(response.headers.get('Content-Disposition')) || fallbackName
+  return { blob, filename }
+}
+
+/** 触发浏览器保存 Blob 为文件 */
+export function saveBlob(blob: Blob, filename: string) {
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500)
+}
+
+function parseDispositionFilename(disposition: string | null): string {
+  if (!disposition) return ''
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
+  if (encoded?.[1]) {
+    try {
+      return decodeURIComponent(encoded[1])
+    } catch {
+      return encoded[1]
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(disposition)
+  return plain?.[1] || ''
+}

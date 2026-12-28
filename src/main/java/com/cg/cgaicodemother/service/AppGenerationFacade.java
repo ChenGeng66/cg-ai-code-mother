@@ -64,6 +64,10 @@ public class AppGenerationFacade {
             }
             // 入口处完成枚举转换与校验，后续全链路使用枚举
             AppGenerationTypeEnum type = AppGenerationTypeEnum.fromCode(mode);
+            if (type.isProject()) {
+                // 旧 ai_app 链路仅支持 single / multi；工程项目走 app 表 + 工作台链路（方案 18 3.8）
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "mode 只能为 single 或 multi");
+            }
 
             if (!rateLimiter.tryAcquire(userId)) {
                 SseHelper.sendError(emitter, ErrorCode.TOO_MANY_REQUESTS_ERROR.getCode(), "已有生成任务在进行中");
@@ -129,6 +133,10 @@ public class AppGenerationFacade {
             // 否则异常逃出线程导致 emitter 永不 complete、前端一直 loading。
             AiApp app = appService.getOwnedApp(userId, appId);
             AppGenerationTypeEnum type = AppGenerationTypeEnum.fromCode(app.getGenerateMode());
+            if (type.isProject()) {
+                // 旧 ai_app 链路不支持工程项目（方案 18 3.8）
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "mode 只能为 single 或 multi");
+            }
             if (!rateLimiter.tryAcquire(userId)) {
                 SseHelper.sendError(emitter, ErrorCode.TOO_MANY_REQUESTS_ERROR.getCode(), "已有生成任务在进行中");
                 emitter.complete();

@@ -97,11 +97,15 @@ function goCreate() {
 }
 
 function openApp(app: PlatformApp) {
-  router.push(`/app/chat/${app.id}`)
+  router.push(app.codeGenType === 'vue' ? `/app/project/${app.id}` : `/app/chat/${app.id}`)
 }
 
 function isOnline(app: PlatformApp) {
   return app.deployStatus === 'DEPLOYED'
+}
+
+function isBuilding(app: PlatformApp) {
+  return app.codeGenType === 'vue' && app.buildStatus === 'BUILDING'
 }
 
 function isRecent(app: PlatformApp) {
@@ -228,6 +232,9 @@ function authorInitial(name: string) {
               <span class="mw-chip" :class="{ ok: isOnline(spotlight) }">
                 <i></i>{{ isOnline(spotlight) ? '已上线' : '未上线' }}
               </span>
+              <span v-if="isBuilding(spotlight)" class="mw-chip">
+                <i></i>构建中
+              </span>
               <span class="mw-chip hot">最新作品</span>
             </div>
             <h2>
@@ -284,7 +291,9 @@ function authorInitial(name: string) {
               <div class="mw-title-row">
                 <h3>{{ app.appName }}</h3>
                 <span class="mw-state" :class="{ ok: isOnline(app) }">
-                  <i></i>{{ isOnline(app) ? '已上线' : '未上线' }}
+                  <i></i>{{
+                    isBuilding(app) ? '构建中' : isOnline(app) ? '已上线' : '未上线'
+                  }}
                 </span>
                 <span class="mw-go"><AppIcon name="arrow-r" /></span>
               </div>

@@ -73,25 +73,43 @@ public class ChatMessageService {
     }
 
     /**
-     * 生成成功收口：assistant 占位条件更新为 SUCCESS + 摘要
+     * 生成成功收口：assistant 占位条件更新为 SUCCESS + 摘要（不写工具轨迹，原生应用使用）
      */
     public void finishTurnSuccess(Long assistantMessageId, String summary) {
-        if (assistantMessageId == null) {
-            return;
-        }
-        chatMessageMapper.finishGenerating(assistantMessageId,
-                ChatMessageStatusEnum.SUCCESS.getCode(), summary == null ? "" : summary);
+        finishTurnSuccess(assistantMessageId, summary, null);
     }
 
     /**
-     * 生成失败收口：assistant 占位条件更新为 FAILED + 可读错误文案
+     * 生成成功收口（带工具调用轨迹）：assistant 占位条件更新为 SUCCESS + 摘要 + 轨迹 JSON
+     *
+     * @param toolCallsJson 工具调用轨迹 JSON（原生应用 / 无轨迹传 null）
      */
-    public void finishTurnFailed(Long assistantMessageId, String errorText) {
+    public void finishTurnSuccess(Long assistantMessageId, String summary, String toolCallsJson) {
         if (assistantMessageId == null) {
             return;
         }
-        chatMessageMapper.finishGenerating(assistantMessageId,
-                ChatMessageStatusEnum.FAILED.getCode(), errorText == null ? "" : errorText);
+        chatMessageMapper.finishGeneratingWithTrace(assistantMessageId,
+                ChatMessageStatusEnum.SUCCESS.getCode(), summary == null ? "" : summary, toolCallsJson);
+    }
+
+    /**
+     * 生成失败收口：assistant 占位条件更新为 FAILED + 可读错误文案（不写工具轨迹，原生应用使用）
+     */
+    public void finishTurnFailed(Long assistantMessageId, String errorText) {
+        finishTurnFailed(assistantMessageId, errorText, null);
+    }
+
+    /**
+     * 生成失败收口（带工具调用轨迹）：保留失败前已发生的部分轨迹，便于排障与回看
+     *
+     * @param toolCallsJson 已发生轨迹 JSON（可空）
+     */
+    public void finishTurnFailed(Long assistantMessageId, String errorText, String toolCallsJson) {
+        if (assistantMessageId == null) {
+            return;
+        }
+        chatMessageMapper.finishGeneratingWithTrace(assistantMessageId,
+                ChatMessageStatusEnum.FAILED.getCode(), errorText == null ? "" : errorText, toolCallsJson);
     }
 
     /**

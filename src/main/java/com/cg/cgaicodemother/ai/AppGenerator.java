@@ -15,7 +15,8 @@ import dev.langchain4j.service.spring.AiServiceWiringMode;
  *   <li>single：{@code prompts/app-generator-single-system.txt}，只输出 index.html（CSS/JS 内联）</li>
  *   <li>multi：{@code prompts/app-generator-multi-system.txt}，输出 index.html + style.css + script.js</li>
  * </ul>
- * 模式由用户发起生成时选择（前端传 mode），不再由模型自行判断。
+ * 模式由创建应用时的智能路由（{@code AppGenerationTypeRouter}，AI 判定 + 规则回退）确定，
+ * 调用方按确定的形态选择 generateSingle / generateMulti 对应的提示词。
  *
  * <p>返回 {@link TokenStream} 以获取流式 token；完整文本在结束回调里做结构化解析（见方案 05 第四、六章）。
  *

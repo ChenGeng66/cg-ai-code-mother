@@ -23,6 +23,8 @@ import com.cg.cgaicodemother.mapper.AppMapper;
 import com.cg.cgaicodemother.mapper.UserMapper;
 import com.cg.cgaicodemother.service.ai.AppCodeStorage;
 import com.cg.cgaicodemother.service.ai.AppDeployStorage;
+import com.cg.cgaicodemother.service.project.AppBuildStorage;
+import com.cg.cgaicodemother.service.project.ProjectCodeStorage;
 import com.cg.cgaicodemother.vo.AppFileVO;
 import com.cg.cgaicodemother.vo.AppInfoVO;
 import com.cg.cgaicodemother.vo.MyAppStatsVO;
@@ -60,8 +62,6 @@ public class AppManageService {
 
     /** 用户端分页每页上限 */
     private static final int USER_PAGE_SIZE_MAX = 20;
-    /** 默认生成模式 */
-    private static final String DEFAULT_CODE_GEN_TYPE = AppGenerationTypeEnum.SINGLE.getCode();
     /** 默认应用名称 */
     private static final String DEFAULT_APP_NAME = "未命名应用";
     /** deployKey 字符集：大小写字母 + 数字 */
@@ -84,6 +84,10 @@ public class AppManageService {
     private final AppCodeStorage appCodeStorage;
     private final ChatMessageService chatMessageService;
     private final AppDeployStorage appDeployStorage;
+    private final ProjectCodeStorage projectCodeStorage;
+    private final AppBuildStorage appBuildStorage;
+    private final AppCodeDownloadService appCodeDownloadService;
+    private final AppGenerationTypeRouter typeRouter;
     private final String deployPublicBaseUrl;
     private final String uploadDir;
 
@@ -92,6 +96,10 @@ public class AppManageService {
                             AppCodeStorage appCodeStorage,
                             ChatMessageService chatMessageService,
                             AppDeployStorage appDeployStorage,
+                            ProjectCodeStorage projectCodeStorage,
+                            AppBuildStorage appBuildStorage,
+                            AppCodeDownloadService appCodeDownloadService,
+                            AppGenerationTypeRouter typeRouter,
                             @Value("${deploy.public-base-url:http://localhost:8090}") String deployPublicBaseUrl,
                             @Value("${app.upload.dir:./uploads}") String uploadDir) {
         this.appMapper = appMapper;
@@ -99,6 +107,10 @@ public class AppManageService {
         this.appCodeStorage = appCodeStorage;
         this.chatMessageService = chatMessageService;
         this.appDeployStorage = appDeployStorage;
+        this.projectCodeStorage = projectCodeStorage;
+        this.appBuildStorage = appBuildStorage;
+        this.appCodeDownloadService = appCodeDownloadService;
+        this.typeRouter = typeRouter;
         this.deployPublicBaseUrl = deployPublicBaseUrl;
         this.uploadDir = uploadDir;
     }
@@ -106,17 +118,17 @@ public class AppManageService {
     // ==================== 用户端 ====================
 
     /**
-     * 创建应用：initPrompt 必填；appName / codeGenType 可选并补默认值；生成唯一 deployKey
+     * 创建应用：initPrompt 必填；appName 可选（缺省「未命名应用」）；生成唯一 deployKey。
+     * <p>生成形态（codeGenType）对用户透明：不传时由 {@link AppGenerationTypeRouter}
+     * 调用模型按 initPrompt 智能判定（vue / multi / single），模型不可用时自动回退
+     * {@link AppGenerationTypeInferrer} 规则判定；显式传入时保留覆盖能力（调试 / 兼容旧调用）。
      */
     public AppInfoVO create(AppCreateDTO dto) {
         Long userId = requireLoginUserId();
         String prompt = dto.getInitPrompt();
         ThrowUtils.throwIf(StrUtil.isBlank(prompt), ErrorCode.PARAMS_ERROR, "初始化 prompt 不能为空");
 
-        String codeGenType = StrUtil.isBlank(dto.getCodeGenType()) ? DEFAULT_CODE_GEN_TYPE : dto.getCodeGenType();
-        ThrowUtils.throwIf(AppGenerationTypeEnum.of(codeGenType) == null,
-                ErrorCode.PARAMS_ERROR, "代码生成类型只能是 single 或 multi");
-
+        String codeGenType = resolveCodeGenType(dto.getCodeGenType(), prompt);
         String appName = StrUtil.isBlank(dto.getAppName()) ? DEFAULT_APP_NAME : dto.getAppName();
 
         App app = new App();
@@ -218,20 +230,37 @@ public class AppManageService {
         return toInfoVO(getOwnedApp(userId, appId));
     }
 
-    /** 预览：内联 HTML（归属校验后读取，受控接口） */
+    /** 预览：内联 HTML（归属校验后读取，受控接口）；工程项目走构建产物预览，不提供内联 HTML */
     public PreviewVO preview(Long appId) {
         Long userId = requireLoginUserId();
         App app = getOwnedApp(userId, appId);
+        ThrowUtils.throwIf(AppGenerationTypeEnum.VUE.getCode().equals(app.getCodeGenType()),
+                ErrorCode.PARAMS_ERROR, "工程项目请使用构建产物预览接口");
         return new PreviewVO(appCodeStorage.buildInlineHtml(app.getCodeGenType(), appId));
     }
 
-    /** 源码：原始文件列表（归属校验后读取，受控接口） */
+    /** 源码：原始文件列表（归属校验后读取，受控接口）；工程项目返回递归全部工程源码 */
     public List<AppFileVO> source(Long appId) {
         Long userId = requireLoginUserId();
         App app = getOwnedApp(userId, appId);
+        if (AppGenerationTypeEnum.VUE.getCode().equals(app.getCodeGenType())) {
+            return projectCodeStorage.readAllFiles(appId).stream()
+                    .map(f -> new AppFileVO(f.path(), f.content()))
+                    .toList();
+        }
         return appCodeStorage.readFiles(app.getCodeGenType(), appId).stream()
                 .map(f -> new AppFileVO(f.path(), f.content()))
                 .toList();
+    }
+
+    /**
+     * 下载源码：仅创建者本人可下载；打包应用原始生成目录（非构建/部署产物），
+     * 过滤 node_modules / dist / build / 隐藏文件后返回 ZIP 文件信息。
+     */
+    public AppCodeDownloadService.DownloadFile download(Long appId) {
+        Long userId = requireLoginUserId();
+        App app = getOwnedApp(userId, appId);
+        return appCodeDownloadService.zip(app);
     }
 
     /**
@@ -370,6 +399,19 @@ public class AppManageService {
 
     // ==================== 内部方法 ====================
 
+    /** 解析生成形态：显式传入则校验合法性并沿用；未传则走 AI 智能路由（失败自动回退规则） */
+    private String resolveCodeGenType(String requested, String prompt) {
+        if (StrUtil.isNotBlank(requested)) {
+            ThrowUtils.throwIf(AppGenerationTypeEnum.of(requested) == null,
+                    ErrorCode.PARAMS_ERROR, "代码生成类型只能是 single、multi 或 vue");
+            return requested;
+        }
+        AppGenerationTypeRouter.RouteDecision decision = typeRouter.route(prompt);
+        log.info("未指定生成形态，自动判定为 {}（来源={}，理由={}）",
+                decision.type().getCode(), decision.source(), decision.reason());
+        return decision.type().getCode();
+    }
+
     /** 用户归属校验：查不到 / 已删除 → 40400；非本人 → 40300 */
     private App getOwnedApp(Long userId, Long appId) {
         App app = appMapper.selectById(appId);
@@ -455,12 +497,26 @@ public class AppManageService {
         return app.getDeleted() != null && app.getDeleted() == 1;
     }
 
-    /** 删除应用后的联动清理：代码目录 + 对话记录 + 部署目录；失败静默，不影响逻辑删除成功 */
+    /** 删除应用后的联动清理：代码目录 + 构建目录 + 对话记录 + 部署目录；失败静默，不影响逻辑删除成功 */
     private void cleanupAfterDelete(App app) {
         try {
             appCodeStorage.delete(app.getCodeGenType(), app.getId());
         } catch (Exception e) {
             log.warn("清理应用代码目录失败 appId={}: {}", app.getId(), e.getMessage());
+        }
+        try {
+            // 工程项目构建目录（dist + 构建日志）；对原生应用为 no-op
+            appBuildStorage.delete(app.getId());
+        } catch (Exception e) {
+            log.warn("清理应用构建目录失败 appId={}: {}", app.getId(), e.getMessage());
+        }
+        try {
+            // 工程项目源码目录（app-code/vue_{appId}）；对原生应用为 no-op
+            if (AppGenerationTypeEnum.VUE.getCode().equals(app.getCodeGenType())) {
+                projectCodeStorage.delete(app.getId());
+            }
+        } catch (Exception e) {
+            log.warn("清理工程源码目录失败 appId={}: {}", app.getId(), e.getMessage());
         }
         try {
             chatMessageService.deleteByApp(app.getId());

@@ -36,7 +36,7 @@ public class App implements Serializable {
     /** 应用初始化 prompt */
     private String initPrompt;
 
-    /** 代码生成类型：single / multi */
+    /** 代码生成类型：single / multi / vue */
     private String codeGenType;
 
     /** 是否已生成过代码：0-否 / 1-是（首次生成后置 1）。generated 是 MySQL 8.0 保留字，须反引号转义 */
@@ -51,6 +51,15 @@ public class App implements Serializable {
 
     /** 部署状态：NOT_DEPLOYED / DEPLOYING / DEPLOYED / FAILED（枚举 DeployStatusEnum） */
     private String deployStatus;
+
+    /** 工程项目构建状态：NOT_BUILT / BUILDING / SUCCESS / FAILED（枚举 BuildStatusEnum） */
+    private String buildStatus;
+
+    /** 最近一次构建结束时间（成功或失败） */
+    private LocalDateTime buildTime;
+
+    /** 构建失败原因摘要（仅 FAILED 时有值） */
+    private String buildError;
 
     /** 优先级（>0 视为精选，越大越靠前） */
     private Integer priority;

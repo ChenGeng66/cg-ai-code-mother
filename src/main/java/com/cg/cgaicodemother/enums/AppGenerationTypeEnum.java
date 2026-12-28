@@ -28,6 +28,16 @@ public enum AppGenerationTypeEnum {
             "multi",
             "prompts/app-generator-multi-system.txt",
             List.of("index.html", "style.css", "script.js")
+    ),
+
+    /**
+     * 工程项目：Vue 3 + Vite 工程（方案 18）。
+     * 不走旧的固定文件名白名单（filePaths 为空），源码目录、校验、构建与部署均由工程项目专用链路负责。
+     */
+    VUE(
+            "vue",
+            "prompts/app-generator-vue-system.txt",
+            List.of()
     );
 
     /** 模式编码（落库、接口传输用） */
@@ -67,6 +77,11 @@ public enum AppGenerationTypeEnum {
 
     public boolean isMulti() {
         return this == MULTI;
+    }
+
+    /** 是否工程项目（工具调用生成 + 服务端构建 + 构建产物预览/部署） */
+    public boolean isProject() {
+        return this == VUE;
     }
 
     /** 按编码查找，找不到返回 null */

@@ -1,6 +1,6 @@
 # cg-ai-code-mother
 
-AI 代码生成平台（用户模块、AI 应用生成模块、平台化应用模块及应用部署均已按排期完成开发、联调与容器化部署）。
+AI 代码生成平台（用户模块、AI 应用生成模块、平台化应用模块、应用部署及工程项目生成模块均已按排期完成开发、联调与容器化部署）。
 
 ## 技术栈
 
@@ -12,15 +12,17 @@ AI 代码生成平台（用户模块、AI 应用生成模块、平台化应用�
 
 | 路径 | 说明 |
 | --- | --- |
-| `docs/` | 用户模块需求（01）/方案（02）/排期（03）；AI 模块需求（04）/方案（05）/排期（06）；应用模块需求（07）/生成方案（08）/生成排期（09）/部署方案（10）/部署排期（11） |
+| `docs/` | 用户模块需求（01）/方案（02）/排期（03）；AI 模块需求（04）/方案（05）/排期（06）；应用模块需求（07）/生成方案（08）/生成排期（09）/部署方案（10）/部署排期（11）；工程项目生成需求（17）/方案（18）/排期（19） |
 | `sql/01-user.sql` | 用户表建表脚本与初始管理员种子数据 |
 | `sql/02-ai-app.sql` | 旧 AI 应用表建表脚本 |
-| `sql/03-app.sql` | 平台化 app 表（含 `generated` 标记） |
-| `sql/04-chat-message.sql` | 应用对话消息表 |
+| `sql/03-app.sql` | 平台化 app 表（含 `generated` 标记与构建状态字段） |
+| `sql/04-chat-message.sql` | 应用对话消息表（含 `toolCalls` 工具轨迹） |
+| `sql/06-project-generation-upgrade.sql` | 既有库升级脚本：补 `app.buildStatus/buildTime/buildError` 与 `chat_message.toolCalls` |
 | `src/` | 后端源码（`com.cg.cgaicodemother`） |
 | `cg-ai-code-mother-fronted/` | 前端 Vue 项目（注意目录名是 fronted） |
 | `Dockerfile` / `.dockerignore` | 后端多阶段构建镜像 |
-| `docker-compose.yml` | MySQL + 后端 app 服务 + 持久化卷 |
+| `docker/builder/` | 工程项目构建服务（Node 镜像，预装 Vue 3 + Vite 依赖） |
+| `docker-compose.yml` | MySQL + Redis + 后端 app + builder + deploy-nginx |
 
 ## 快速开始
 
@@ -30,12 +32,14 @@ AI 代码生成平台（用户模块、AI 应用生成模块、平台化应用�
 docker compose up -d --build
 ```
 
-- 启动前在项目根目录准备 `.env`（已被 `.gitignore` 忽略），至少包含：`MYSQL_ROOT_PASSWORD`、`JWT_SECRET`、`DEEPSEEK_API_KEY`（AI 生成必填，见下文「配置 DeepSeek 密钥」）
+- 启动前在项目根目录准备 `.env`（已被 `.gitignore` 忽略），至少包含：`MYSQL_ROOT_PASSWORD`、`JWT_SECRET`、`DEEPSEEK_API_KEY`（AI 生成必填，见下文「配置 DeepSeek 密钥」）、`PREVIEW_SECRET`（工程项目构建产物预览签名密钥，可用随机长字符串）
 - 后端接口前缀：`http://localhost:8123/api`
 - 接口文档（Knife4j）：`http://localhost:8123/api/doc.html`
 - 初始管理员：`admin / admin123`（首次启动由 `sql/01-user.sql` 自动写入）
-- 数据卷：`mysql-data`（数据库）、`uploads-data`（头像文件，挂载到容器 `/app/uploads`）
-- 端口说明：`docker-compose.yml` 将 MySQL 映射到宿主机 `3307`（避开本机可能占用的 3306）；容器内 app 通过服务名 `mysql:3306` 访问数据库。
+- 数据卷：`mysql-data`（数据库）、`uploads-data`（头像、应用代码、工程源码、构建产物、部署副本，挂载到容器 `/app/uploads`）
+- 端口说明：`docker-compose.yml` 将 MySQL 映射到宿主机 `3307`（避开本机可能占用的 3306）、后端 `8124`（容器内 8123）、部署站点 `8090`、工程构建产物预览 `8125`；容器内 app 通过服务名 `mysql:3306` 访问数据库。
+- 容器说明：`builder` 是独立 Node 构建服务（`node:20-alpine`，仅加入 `internal: true` 的 `build-net` 网络，无端口映射、无密钥、无 uploads 卷；镜像构建期已预装 Vue 3 + Vite 依赖并可使用国内 npm 镜像源，运行期不访问外网、不执行 `npm install`）。
+- 既有库升级：执行 `sql/06-project-generation-upgrade.sql`（非幂等，重复执行报错属预期）。
 
 ### 2. 启动前端开发服务器
 
@@ -115,6 +119,20 @@ ai:
 > 部署形态：独立 nginx 容器 + 独立端口（8090），与主站不同源以防 token 泄露。详见 `docs/10`。新链路代码目录 `app-code/{codeGenType}_{appId}/` 与旧链路 `app-code/{userId}/{appId}/` 并存，互不干扰。既有库升级需手动补 `app.deployStatus` 字段（见 `docs/10` 12.4）。
 
 需求见 `docs/07-应用模块-需求.md`，生成方案（含实现记录）见 `docs/08-应用模块-方案设计.md`、生成排期见 `docs/09-应用模块-开发排期.md`；**部署方案（含实现记录）见 `docs/10-应用部署-方案设计.md`、部署排期见 `docs/11-应用部署-开发排期.md`（已完成）**。
+
+## 工程项目生成模块（Vue 3 + Vite）
+
+创建应用时只需输入需求，服务端按 `initPrompt` 自动判定形态（`AppGenerationTypeInferrer`：命中后台/管理系统/登录权限/多页面等信号或 ≥2 个功能模块词 → `vue` 工程项目；需求较长或要求多文件 → `multi`；其余 → `single`；`codeGenType` 仍可显式传入覆盖）。判定为 `vue` 后，AI 通过 LangChain4j 工具调用（`list_files / read_file / write_file / edit_file(支持 replace_all 批量替换) / delete_file`）逐文件搭建 Vue 3 + Vite 工程；继续修改遵循最小改动原则：优先用 `edit_file` 局部替换，**主题色集中在 `src/styles/base.css` 的 `:root` CSS 变量**（模板与首次生成提示词均已约束），改配色只动变量、不重写页面；前端只流式展示计划文本与生成状态（**不向用户展示工具调用次数/明细**，工具轨迹仅落库供管理与排查），不展示代码正文。保存后自动调用 builder 容器执行 `npm run build`，构建产物由独立预览服务托管（签名短期 URL），可部署到 8090。
+
+- **统一生成**：`POST /app/chat/gen-code`（SSE 扩展 `text` / `tool` 事件；`result` 增 `codeGenType/fileCount/buildStatus`；构建中再次生成返回 `40903`）
+- **构建接口**（`/app/build`，均需登录 + 应用归属）：`GET /{appId}/status`、`POST /{appId}/build`、`GET /{appId}/log?offset=`（增量日志，单次 ≤64K 字符）、`GET /{appId}/preview`（返回签名预览地址 `http://localhost:8125/p/{appId}/{token}/`）
+- **预览服务**：后端内嵌 JDK HttpServer 监听 `8125`（`PREVIEW_PORT` / `PREVIEW_PUBLIC_BASE_URL` / `PREVIEW_SECRET` 可覆盖），token 绑定 `appId + buildTime` 并有过期时间，仅 `buildStatus=SUCCESS` 可访问，`index.html no-cache`、`assets/* immutable`
+- **部署**：仅 `buildStatus=SUCCESS` 可部署（否则 `40012`）；发布 `build/{appId}/dist` 构建产物到 `deploy/{deployKey}/`，沿用 8090 nginx（`base:'./'` + hash 路由无需改 nginx）
+- **存储**：工程源码 `uploads/app-code/vue_{appId}/`；构建产物与日志 `uploads/build/{appId}/`；临时目录 `uploads/tmp/`
+- **错误码**：`40012` 构建未就绪、`40903` 构建中互斥、`50014` 构建服务异常、`50015` 工程生成失败
+- **前端页面**：`/app/project/:id`（工程工作台：左侧对话 + 工具时间线；右侧「预览 / 源码 / 构建日志」标签页；顶栏重新构建、部署/重新部署、下线、应用详情）；首页无形态选择（服务端自动判定，按返回的 `codeGenType` 跳转工作台或对话页）；`/app/chat/:id` 加载到 `vue` 类型会自动跳转工作台
+
+需求见 `docs/17-工程项目生成-需求.md`，方案见 `docs/18-工程项目生成-方案设计.md`，排期见 `docs/19-工程项目生成-开发排期.md`。
 
 ## 常用校验命令
 

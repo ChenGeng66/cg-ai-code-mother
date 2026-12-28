@@ -12,6 +12,7 @@ import { useUserStore } from '@/stores/user'
 import {
   chatToGenCodeApi,
   deployAppApi,
+  downloadPlatformAppApi,
   getDeployStatusApi,
   getMessagesApi,
   getPlatformAppApi,
@@ -33,7 +34,7 @@ import type {
 const route = useRoute()
 const router = useRouter()
 const appId = Number(route.params.id)
-const { formatTime, timeAgo, deployClass, modeText } = useAppDisplay()
+const { formatTime, timeAgo, deployClass, modeText, modeClass } = useAppDisplay()
 const userStore = useUserStore()
 const app = ref<PlatformApp | null>(null)
 const messages = ref<ChatMessage[]>([])
@@ -222,6 +223,7 @@ function selectFile(name: string) {
 const deployStatus = ref<DeployStatus>('NOT_DEPLOYED')
 const deployUrl = ref('')
 const deploying = ref(false)
+const downloading = ref(false)
 const deployBtn = ref<HTMLButtonElement | null>(null)
 let pollTimer: number | null = null
 let pollCount = 0
@@ -289,6 +291,11 @@ onMounted(async () => {
     return
   }
   app.value = detailRes.value
+  // 工程项目使用专用工作台（工具时间线 / 预览 / 源码 / 构建日志）
+  if (app.value.codeGenType === 'vue') {
+    await router.replace(`/app/project/${appId}`)
+    return
+  }
   loaded.value = true
   await loadDeploy()
 
@@ -641,6 +648,19 @@ function startPolling() {
   }, 1500)
 }
 
+/** 下载源码 ZIP：后端打包当前应用原始源码（过滤 node_modules/dist/build/隐藏文件），浏览器保存到本地 */
+async function handleDownload() {
+  if (downloading.value || !loaded.value) return
+  downloading.value = true
+  try {
+    await downloadPlatformAppApi(appId, `${app.value?.appName || `app-${appId}`}.zip`)
+  } catch {
+    // 下载层已统一提示错误
+  } finally {
+    downloading.value = false
+  }
+}
+
 async function handleDeploy() {
   if (!canDeploy.value || deploying.value) return
   deploying.value = true
@@ -785,7 +805,13 @@ function onAppSaved(updated: PlatformApp) {
           </div>
           <span class="ws-app-meta">
             <b class="dot"></b>
-            {{ app?.codeGenType === 'multi' ? '多文件网站' : '单文件网站' }}
+            {{
+              app?.codeGenType === 'vue'
+                ? '工程项目（Vue 3）'
+                : app?.codeGenType === 'multi'
+                  ? '多文件网站'
+                  : '单文件网站'
+            }}
             <template v-if="app?.createTime"> · {{ timeAgo(app.createTime) }}创建</template>
           </span>
         </div>
@@ -806,6 +832,17 @@ function onAppSaved(updated: PlatformApp) {
           <span v-if="deploying" class="mini-spinner"></span>
           <AppIcon v-else :name="deployIcon" />
           <span>{{ deploying ? '部署中…' : deployActionText }}</span>
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :disabled="!loaded || downloading"
+          title="把当前应用源码打包成 ZIP 下载到本地，继续二次开发"
+          @click="handleDownload"
+        >
+          <span v-if="downloading" class="mini-spinner"></span>
+          <AppIcon v-else name="download" />
+          <span>{{ downloading ? '打包中…' : '下载代码' }}</span>
         </button>
         <button type="button" class="btn btn-ghost btn-sm" :disabled="!loaded" @click="openDetail">
           <AppIcon name="info" />应用详情
@@ -1032,14 +1069,10 @@ function onAppSaved(updated: PlatformApp) {
           <div>
             <dt>生成模式</dt>
             <dd>
-              <span class="type-pill" :class="app.codeGenType === 'multi' ? 'multi' : 'single'">
+              <span class="type-pill" :class="modeClass(app.codeGenType)">
                 {{ modeText(app.codeGenType) }}
               </span>
             </dd>
-          </div>
-          <div>
-            <dt>精选优先级</dt>
-            <dd>{{ app.priority ?? 0 }}</dd>
           </div>
           <div>
             <dt>创建时间</dt>

@@ -4,12 +4,17 @@ import com.cg.cgaicodemother.common.PageResult;
 import com.cg.cgaicodemother.common.Result;
 import com.cg.cgaicodemother.dto.AppCreateDTO;
 import com.cg.cgaicodemother.dto.AppUpdateDTO;
+import com.cg.cgaicodemother.service.AppCodeDownloadService;
 import com.cg.cgaicodemother.service.AppManageService;
 import com.cg.cgaicodemother.vo.AppFileVO;
 import com.cg.cgaicodemother.vo.AppInfoVO;
 import com.cg.cgaicodemother.vo.MyAppStatsVO;
 import com.cg.cgaicodemother.vo.PreviewVO;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,6 +24,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -111,5 +118,23 @@ public class AppManageController {
     @GetMapping("/{appId}/source")
     public Result<List<AppFileVO>> source(@PathVariable Long appId) {
         return Result.success(appManageService.source(appId));
+    }
+
+    /**
+     * 下载源码（ZIP）：仅创建者本人；打包原始工程目录并排除 node_modules / dist / build / 隐藏文件。
+     * 成功时直接返回 ZIP 字节流（Content-Disposition: attachment），失败时由全局异常处理返回 JSON Result。
+     */
+    @GetMapping("/{appId}/download")
+    public ResponseEntity<byte[]> download(@PathVariable Long appId) {
+        AppCodeDownloadService.DownloadFile file = appManageService.download(appId);
+        String encoded = URLEncoder.encode(file.filename(), StandardCharsets.UTF_8).replace("+", "%20");
+        String asciiFallback = "app-" + appId + "-source.zip";
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/zip"))
+                .contentLength(file.content().length)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" + encoded)
+                .cacheControl(CacheControl.noStore())
+                .body(file.content());
     }
 }

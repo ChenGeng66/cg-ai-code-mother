@@ -17,7 +17,7 @@ import { useAppDisplay } from '@/composables/useAppDisplay'
 import type { AppAdminQueryParams, PlatformApp } from '@/types/app'
 
 const router = useRouter()
-const { formatTime, modeText, deployText, deployClass } = useAppDisplay()
+const { formatTime, modeText, modeClass, deployText, deployClass } = useAppDisplay()
 
 const loading = ref(false)
 const records = ref<PlatformApp[]>([])
@@ -25,6 +25,7 @@ const total = ref(0)
 
 const query = reactive({
   appName: '',
+  codeGenType: '',
   deployStatus: '',
   pageNum: 1,
   pageSize: 10,
@@ -33,6 +34,7 @@ const query = reactive({
 function buildParams(): AppAdminQueryParams {
   return {
     appName: query.appName.trim() || undefined,
+    codeGenType: (query.codeGenType || undefined) as AppAdminQueryParams['codeGenType'],
     deployStatus: (query.deployStatus || undefined) as AppAdminQueryParams['deployStatus'],
     isDelete: 0,
     pageNum: query.pageNum,
@@ -60,6 +62,7 @@ function handleSearch() {
 
 function handleReset() {
   query.appName = ''
+  query.codeGenType = ''
   query.deployStatus = ''
   query.pageNum = 1
   void fetchApps()
@@ -204,6 +207,15 @@ onMounted(fetchApps)
           />
         </label>
         <label class="mini-field w-deploy">
+          <span>生成类型</span>
+          <select v-model="query.codeGenType" class="input select" @change="handleSearch">
+            <option value="">全部</option>
+            <option value="single">单文件</option>
+            <option value="multi">多文件</option>
+            <option value="vue">工程项目</option>
+          </select>
+        </label>
+        <label class="mini-field w-deploy">
           <span>部署状态</span>
           <select v-model="query.deployStatus" class="input select" @change="handleSearch">
             <option value="">全部</option>
@@ -280,7 +292,7 @@ onMounted(fetchApps)
                 </div>
               </td>
               <td>
-                <span class="type-pill" :class="record.codeGenType === 'multi' ? 'multi' : 'single'">
+                <span class="type-pill" :class="modeClass(record.codeGenType)">
                   {{ modeText(record.codeGenType) }}
                 </span>
               </td>

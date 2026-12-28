@@ -1,4 +1,17 @@
-export type GenerateMode = 'single' | 'multi'
+export type GenerateMode = 'single' | 'multi' | 'vue'
+
+/** 工程项目构建状态（对应后端 BuildStatusEnum） */
+export type BuildStatus = 'NOT_BUILT' | 'BUILDING' | 'SUCCESS' | 'FAILED'
+
+/** 工具调用轨迹条目（对应后端 ToolCallVO；status 流式时可能为 running） */
+export interface ToolCallRecord {
+  tool: string
+  path?: string | null
+  status: 'success' | 'failed' | 'running' | string
+  summary?: string | null
+  /** 文件改动类型：create 新增 / modify 修改 / delete 删除；只读工具为空（历史数据可能缺失） */
+  action?: string | null
+}
 
 export interface AppInfo {
   id: number
@@ -17,9 +30,9 @@ export interface AppDetail extends AppInfo {
   files: AppFile[]
 }
 
-/** SSE 事件：阶段状态 */
+/** SSE 事件：阶段状态（工程项目新增 BUILDING 等阶段，故放宽为 string） */
 export interface SseStatus {
-  stage: 'GENERATING' | 'VALIDATING' | 'SAVING' | 'RETRY'
+  stage: string
   message: string
 }
 
@@ -29,15 +42,40 @@ export interface SseCode {
   text: string
 }
 
+/** SSE 事件：模型自然语言增量（工程项目：开头计划 / 结尾提示） */
+export interface SseText {
+  text: string
+}
+
+/** SSE 事件：工具调用（工程项目：start / end 基本信息） */
+export interface SseTool {
+  phase: 'start' | 'end' | string
+  tool: string
+  path?: string | null
+  status?: 'success' | 'failed' | string | null
+  summary?: string | null
+  action?: string | null
+  /** 写入/修改成功后的完整文件内容（仅用于生成中实时展示代码，不落库） */
+  content?: string | null
+}
+
 /** SSE 事件：生成结果 */
 export interface SseResult {
   appId: number
-  mode: GenerateMode
+  mode?: GenerateMode
   summary: string
+  /** 最终 assistant 正文（工程项目：最后一次工具调用后的收尾总结；中间过程仅在流式阶段展示） */
+  content?: string
   /** 本轮用户消息 id（仅平台化对话生成返回） */
   userMessageId?: number
   /** 本轮 assistant 消息 id（仅平台化对话生成返回） */
   assistantMessageId?: number
+  /** 代码生成类型（工程项目返回 vue） */
+  codeGenType?: GenerateMode
+  /** 本轮生成的工程文件数（工程项目） */
+  fileCount?: number
+  /** 生成完成并触发自动构建后的构建状态（工程项目） */
+  buildStatus?: BuildStatus
 }
 
 /** SSE 事件：错误 */
@@ -75,6 +113,12 @@ export interface PlatformApp {
   deployedTime?: string | null
   deployStatus?: DeployStatus | null
   deployUrl?: string | null
+  /** 构建状态（仅工程项目使用，其他类型后端返回 NOT_BUILT） */
+  buildStatus?: BuildStatus | null
+  /** 最近一次构建结束时间 */
+  buildTime?: string | null
+  /** 构建失败原因摘要 */
+  buildError?: string | null
   priority?: number
   userId?: number
   /** 创建者昵称（列表/详情由后端回填，可为空） */
@@ -91,6 +135,7 @@ export interface PlatformApp {
 export interface CreateAppPayload {
   initPrompt: string
   appName?: string
+  /** 生成形态：用户端不传，由服务端按 initPrompt 自动判定；仅调试/兼容时显式指定 */
   codeGenType?: GenerateMode
 }
 
@@ -139,6 +184,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   status?: ChatMessageStatus
+  /** 工具调用轨迹（仅工程项目 assistant 消息有值） */
+  toolCalls?: ToolCallRecord[] | null
   createTime?: string | null
 }
 
@@ -160,6 +207,7 @@ export interface AdminChatMessage {
   role: 'user' | 'assistant'
   content: string
   status?: ChatMessageStatus
+  toolCalls?: ToolCallRecord[] | null
   createTime?: string | null
 }
 
@@ -169,4 +217,26 @@ export interface AdminChatQueryParams {
   pageSize?: number
   appId?: number
   appName?: string
+}
+
+/* ========== 工程项目构建与预览（/app/build） ========== */
+
+/** 构建状态（对应后端 BuildVO） */
+export interface BuildVO {
+  buildStatus: BuildStatus
+  buildTime?: string | null
+  buildError?: string | null
+}
+
+/** 构建日志增量（对应后端 BuildLogVO） */
+export interface BuildLogVO {
+  content: string
+  nextOffset: number
+  finished: boolean
+}
+
+/** 工程构建产物预览地址（对应后端 ProjectPreviewVO） */
+export interface ProjectPreviewVO {
+  previewUrl: string
+  expiresAt?: number | null
 }

@@ -1,4 +1,4 @@
-import { http } from '@/api/request'
+import { http, downloadBlob, saveBlob } from '@/api/request'
 import { TOKEN_KEY } from '@/api/request'
 import type { PageResult } from '@/types/user'
 import type {
@@ -10,16 +10,21 @@ import type {
   AppFile,
   AppInfo,
   AppUpdatePayload,
+  BuildLogVO,
+  BuildVO,
   ChatHistoryPage,
   CreateAppPayload,
   DeployVO,
   GenerateMode,
   MyAppStats,
   PlatformApp,
+  ProjectPreviewVO,
   SseCode,
   SseError,
   SseResult,
   SseStatus,
+  SseText,
+  SseTool,
 } from '@/types/app'
 
 /** 普通 CRUD 接口 */
@@ -51,6 +56,10 @@ export function deleteAppApi(appId: number) {
 export interface GenerateHandlers {
   onStatus?: (status: SseStatus) => void
   onCode?: (code: SseCode) => void
+  /** 模型自然语言增量（工程项目） */
+  onText?: (text: SseText) => void
+  /** 工具调用事件（工程项目） */
+  onTool?: (tool: SseTool) => void
   onResult?: (result: SseResult) => void | Promise<void>
   onError?: (error: SseError) => void
   onDone?: () => void
@@ -97,6 +106,8 @@ async function streamGenerate(url: string, body: unknown, handlers: GenerateHand
       const payload = JSON.parse(data)
       if (event === 'status') handlers.onStatus?.(payload as SseStatus)
       else if (event === 'code') handlers.onCode?.(payload as SseCode)
+      else if (event === 'text') handlers.onText?.(payload as SseText)
+      else if (event === 'tool') handlers.onTool?.(payload as SseTool)
       else if (event === 'result') await handlers.onResult?.(payload as SseResult)
       else if (event === 'error') handlers.onError?.(payload as SseError)
     } catch {
@@ -204,6 +215,12 @@ export function getPlatformSourceApi(appId: number) {
   return http.get<AppFile[]>(`/app/manage/${appId}/source`)
 }
 
+/** 下载应用源码（ZIP）：仅创建者可用，后端打包原始工程目录并过滤 node_modules/dist/build/隐藏文件 */
+export async function downloadPlatformAppApi(appId: number, fallbackName: string) {
+  const { blob, filename } = await downloadBlob(`/app/manage/${appId}/download`, fallbackName)
+  saveBlob(blob, filename)
+}
+
 /** 对话历史（游标分页，时间正序）：不传 lastId = 最新一页，否则加载更早一页 */
 export function getMessagesApi(appId: number, lastId?: number, size = 10) {
   return http.get<ChatHistoryPage>(`/app/chat/${appId}/messages`, {
@@ -234,6 +251,28 @@ export function offlineAppApi(appId: number) {
 /** 查询部署状态 + 访问链接 */
 export function getDeployStatusApi(appId: number) {
   return http.get<DeployVO>(`/app/deploy/${appId}/status`)
+}
+
+/* ========== 工程项目构建与预览（/app/build，仅所有者） ========== */
+
+/** 查询构建状态 */
+export function getBuildStatusApi(appId: number) {
+  return http.get<BuildVO>(`/app/build/${appId}/status`)
+}
+
+/** 手动触发重新构建（异步，返回 BUILDING，需轮询状态与日志） */
+export function triggerBuildApi(appId: number) {
+  return http.post<BuildVO>(`/app/build/${appId}/build`)
+}
+
+/** 增量读取构建日志（按字符偏移，单次最多 64K 字符） */
+export function getBuildLogApi(appId: number, offset = 0) {
+  return http.get<BuildLogVO>(`/app/build/${appId}/log`, { params: { offset } })
+}
+
+/** 获取构建产物预览地址（短时签名 URL，仅 BUILD 成功后可取） */
+export function getProjectPreviewApi(appId: number) {
+  return http.get<ProjectPreviewVO>(`/app/build/${appId}/preview`)
 }
 
 /* ========== 管理员应用管理（/admin/app） ========== */

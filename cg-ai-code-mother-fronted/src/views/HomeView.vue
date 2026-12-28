@@ -121,10 +121,10 @@ async function handleCreate() {
   if (creating.value) return
   creating.value = true
   try {
-    const app = await createPlatformAppApi({
-      initPrompt: prompt,
-    })
-    router.push(`/app/chat/${app.id}`)
+    // 生成形态由服务端按需求自动判定，前端不传 codeGenType，按返回结果跳转对应工作台
+    const app = await createPlatformAppApi({ initPrompt: prompt })
+    const target = app.codeGenType === 'vue' ? `/app/project/${app.id}` : `/app/chat/${app.id}`
+    router.push(target)
   } catch {
     // 请求层已统一提示错误
   } finally {
