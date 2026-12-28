@@ -34,12 +34,19 @@ export interface SseResult {
   appId: number
   mode: GenerateMode
   summary: string
+  /** 本轮用户消息 id（仅平台化对话生成返回） */
+  userMessageId?: number
+  /** 本轮 assistant 消息 id（仅平台化对话生成返回） */
+  assistantMessageId?: number
 }
 
 /** SSE 事件：错误 */
 export interface SseError {
   code: number
   message: string
+  /** 已受理落库的失败才带消息 id；前置校验失败 / 网络异常为 null / 缺省 */
+  userMessageId?: number | null
+  assistantMessageId?: number | null
 }
 
 /* ========== 本期平台化应用（/app/manage + /app/chat） ========== */
@@ -122,11 +129,44 @@ export interface MyAppStats {
   notDeployed: number
 }
 
+/** 对话消息状态：user 固定 SUCCESS；assistant：GENERATING / SUCCESS / FAILED */
+export type ChatMessageStatus = 'GENERATING' | 'SUCCESS' | 'FAILED'
+
 /** 对话消息（对应后端 ChatMessageVO） */
 export interface ChatMessage {
   id: number
   appId: number
   role: 'user' | 'assistant'
   content: string
+  status?: ChatMessageStatus
   createTime?: string | null
+}
+
+/** 对话历史游标分页响应（list 时间正序） */
+export interface ChatHistoryPage {
+  list: ChatMessage[]
+  hasMore: boolean
+  nextCursor: number | null
+}
+
+/** 管理端对话消息（对应后端 AdminChatMessageVO） */
+export interface AdminChatMessage {
+  id: number
+  appId: number
+  appName?: string | null
+  ownerUserId?: number | null
+  ownerAccount?: string | null
+  ownerName?: string | null
+  role: 'user' | 'assistant'
+  content: string
+  status?: ChatMessageStatus
+  createTime?: string | null
+}
+
+/** 管理端对话消息查询参数 */
+export interface AdminChatQueryParams {
+  pageNum?: number
+  pageSize?: number
+  appId?: number
+  appName?: string
 }

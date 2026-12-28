@@ -10,17 +10,26 @@ spring:
     multipart:
       max-file-size: 2MB
       max-request-size: 2MB
+  # Redis（分布式会话 SessionService + 生成并发限流；容器内由 SPRING_DATA_REDIS_HOST=redis 覆盖）
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6380}
 
 server:
   port: 8123
   servlet:
     context-path: /api
 
-# 登录态 JWT 配置（HS256）
-# 密钥通过环境变量 / 本地配置注入，切勿提交明文（见 application-example.yml）
-jwt:
-  secret: ${JWT_SECRET:}
-  expire-hours: 168
+# 会话配置（Redis 服务端会话，替代原 JWT）：有效期固定，默认 7 天，不续期
+session:
+  expire-hours: ${SESSION_EXPIRE_HOURS:168}
+
+# 对话记忆（MySQL chat_message 即持久化记忆源）：最近成功轮次数 + 总字符预算
+chat:
+  memory:
+    max-rounds: ${CHAT_MEMORY_MAX_ROUNDS:10}
+    max-chars: ${CHAT_MEMORY_MAX_CHARS:4000}
 
 # 上传文件本地存储目录（容器中由 APP_UPLOAD_DIR 覆盖为 /app/uploads）
 app:

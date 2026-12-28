@@ -21,6 +21,7 @@ import {
   deletePlatformAppApi,
 } from '@/api/app'
 import type {
+  ChatHistoryPage,
   ChatMessage,
   DeployStatus,
   DeployVO,
@@ -38,6 +39,13 @@ const app = ref<PlatformApp | null>(null)
 const messages = ref<ChatMessage[]>([])
 const input = ref('')
 const loaded = ref(false)
+/** 对话历史加载状态：加载失败时展示顶部重试入口（不误触发自动发送 initPrompt） */
+const historyError = ref(false)
+const hasMore = ref(false)
+const nextCursor = ref<number | null>(null)
+const loadingMore = ref(false)
+const loadMoreError = ref(false)
+const HISTORY_PAGE_SIZE = 10
 const generating = ref(false)
 const stageText = ref('')
 const errorText = ref('')
@@ -102,6 +110,9 @@ function fileKind(name: string) {
 
 function showCodeCard(msg: ChatMessage) {
   if (msg.role !== 'assistant') return false
+  // 失败消息不展示代码卡片；历史中未结束的 GENERATING 占位也不展示（流式临时消息 id<0 仍展示实时缓冲）
+  if (msg.status === 'FAILED') return false
+  if (msg.status === 'GENERATING' && msg.id > 0) return false
   const list = messages.value
   // 只在最后一条 AI 消息下方展示代码：历史回显最新源码，流式时展示实时缓冲
   if (list[list.length - 1] !== msg) return false
@@ -125,6 +136,7 @@ const NEAR_BOTTOM_OFFSET = 24
 
 const composerShake = ref(false)
 let shakeTimer: ReturnType<typeof setTimeout> | undefined
+let scrollRaf: number | null = null
 
 function triggerComposerShake() {
   composerShake.value = false
@@ -143,7 +155,16 @@ function isNearBottom(el: HTMLElement) {
 
 function onChatScroll() {
   const list = document.getElementById('chat-message-list')
-  if (list) chatAutoFollow.value = isNearBottom(list)
+  if (!list) return
+  chatAutoFollow.value = isNearBottom(list)
+  // 上滑到顶部附近自动向前加载更早历史（rAF 节流，loadingMore 互斥防重）
+  if (list.scrollTop <= 40 && hasMore.value && !loadingMore.value && messages.value.length > 0) {
+    if (scrollRaf !== null) return
+    scrollRaf = window.requestAnimationFrame(() => {
+      scrollRaf = null
+      void loadOlder()
+    })
+  }
 }
 
 function onCodeScroll() {
@@ -258,25 +279,39 @@ onMounted(async () => {
     router.push('/')
     return
   }
-  try {
-    const [detail, history] = await Promise.all([
-      getPlatformAppApi(appId),
-      getMessagesApi(appId),
-    ])
-    app.value = detail
-    messages.value = history
-    loaded.value = true
-    await loadDeploy()
-    if (detail.generated === 1) {
-      await Promise.all([loadSourceFiles(), loadPreview()])
-      scrollMessages(true)
-    } else if (!autoStarted) {
-      autoStarted = true
-      const prompt = detail.initPrompt?.trim()
-      if (prompt) await send(prompt, true)
-    }
-  } catch {
+  // 并行请求应用详情 + 最新 10 条历史；详情失败则直接返回，不触发任何自动生成
+  const [detailRes, historyRes] = await Promise.allSettled([
+    getPlatformAppApi(appId),
+    getMessagesApi(appId, undefined, HISTORY_PAGE_SIZE),
+  ])
+  if (detailRes.status !== 'fulfilled') {
     // 请求层已统一提示错误
+    return
+  }
+  app.value = detailRes.value
+  loaded.value = true
+  await loadDeploy()
+
+  let historyOk = false
+  if (historyRes.status === 'fulfilled') {
+    applyFirstPage(historyRes.value)
+    historyOk = true
+  } else {
+    historyError.value = true
+  }
+
+  if (app.value.generated === 1) {
+    await Promise.all([loadSourceFiles(), loadPreview()])
+    scrollMessages(true)
+    void maybeFillHistory()
+  } else if (historyOk && !messages.value.length && !autoStarted) {
+    // 严格条件：历史加载成功 + 没有任何历史 + 未生成 + initPrompt 非空，才自动首生成
+    autoStarted = true
+    const prompt = app.value.initPrompt?.trim()
+    if (prompt) await send(prompt, true)
+  } else if (historyOk) {
+    // 有历史但已生成标记缺失（异常数据）：只展示历史，不自动重发
+    void maybeFillHistory()
   }
 })
 
@@ -284,7 +319,89 @@ onUnmounted(() => {
   stopPolling()
   cancelCodeFlush()
   if (shakeTimer) clearTimeout(shakeTimer)
+  if (scrollRaf !== null) {
+    window.cancelAnimationFrame(scrollRaf)
+    scrollRaf = null
+  }
 })
+
+/** 应用首屏历史（最新一页）：覆盖消息列表并更新游标状态 */
+function applyFirstPage(page: ChatHistoryPage) {
+  messages.value = page.list
+  hasMore.value = page.hasMore
+  nextCursor.value = page.nextCursor
+  historyError.value = false
+}
+
+/** 首次历史加载失败后点击重试（不触发自动生成） */
+async function retryHistory() {
+  if (loadingMore.value) return
+  loadingMore.value = true
+  loadMoreError.value = false
+  try {
+    const page = await getMessagesApi(appId, undefined, HISTORY_PAGE_SIZE)
+    applyFirstPage(page)
+    if (app.value?.generated === 1) {
+      await Promise.all([loadSourceFiles(), loadPreview()])
+    }
+    scrollMessages(true)
+    void maybeFillHistory()
+  } catch {
+    historyError.value = true
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+/** 向前加载更早 10 条历史：拼接头部并保持滚动位置 */
+async function loadOlder() {
+  if (!hasMore.value || loadingMore.value || nextCursor.value == null) return
+  loadingMore.value = true
+  loadMoreError.value = false
+  const el = document.getElementById('chat-message-list')
+  const oldHeight = el?.scrollHeight ?? 0
+  const oldTop = el?.scrollTop ?? 0
+  try {
+    const page = await getMessagesApi(appId, nextCursor.value, HISTORY_PAGE_SIZE)
+    messages.value = [...page.list, ...messages.value]
+    hasMore.value = page.hasMore
+    nextCursor.value = page.nextCursor
+    await nextTick()
+    if (el) el.scrollTop = oldTop + (el.scrollHeight - oldHeight)
+  } catch {
+    loadMoreError.value = true
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+/** 首屏内容不足一屏但还有更早历史时，主动加载一次填满滚动区 */
+async function maybeFillHistory() {
+  await nextTick()
+  const el = document.getElementById('chat-message-list')
+  if (el && hasMore.value && !loadingMore.value && el.scrollHeight <= el.clientHeight + 4) {
+    void loadOlder()
+  }
+}
+
+/** 把本轮乐观插入的临时消息就地替换为后端真实消息 id / 状态 / 内容 */
+function replaceTempMessages(
+  tempUserId: number,
+  tempAssistantId: number,
+  realUserMessageId: number,
+  realAssistantMessageId: number,
+  patch: Partial<ChatMessage>,
+) {
+  for (const msg of messages.value) {
+    if (msg.id === tempUserId) {
+      msg.id = realUserMessageId
+      msg.status = 'SUCCESS'
+    } else if (msg.id === tempAssistantId) {
+      msg.id = realAssistantMessageId
+      Object.assign(msg, patch)
+    }
+  }
+}
 
 function scrollMessages(force = false) {
   nextTick(() => {
@@ -295,26 +412,28 @@ function scrollMessages(force = false) {
   })
 }
 
-function pushUserMessage(text: string) {
+function pushUserMessage(text: string, id: number) {
   messages.value.push({
-    id: -Date.now(),
+    id,
     appId,
     role: 'user',
     content: text,
+    status: 'SUCCESS',
     createTime: new Date().toISOString(),
   })
 }
 
-function upsertAssistantMessage(content: string) {
+function upsertAssistantMessage(content: string, id?: number) {
   const last = messages.value[messages.value.length - 1]
   if (last?.role === 'assistant' && last.id < 0) {
     last.content = content
   } else {
     messages.value.push({
-      id: -Date.now() - 1,
+      id: id ?? -Date.now() - 1,
       appId,
       role: 'assistant',
       content,
+      status: 'GENERATING',
       createTime: new Date().toISOString(),
     })
   }
@@ -341,8 +460,10 @@ async function send(text = input.value.trim(), automatic = false) {
   resetCodeStream()
   previewHtml.value = ''
   chatAutoFollow.value = true
-  pushUserMessage(text)
-  upsertAssistantMessage(stageText.value)
+  const tempUserId = -Date.now()
+  const tempAssistantId = tempUserId - 1
+  pushUserMessage(text, tempUserId)
+  upsertAssistantMessage(stageText.value, tempAssistantId)
   if (!automatic) input.value = ''
   scrollMessages(true)
 
@@ -361,17 +482,26 @@ async function send(text = input.value.trim(), automatic = false) {
       codeBuffer[code.path] = (codeBuffer[code.path] || '') + code.text
       scheduleCodeFlush()
     },
-    onResult: async () => {
+    onResult: async (result) => {
       stageText.value = '生成完成'
+      if (typeof result.userMessageId === 'number' && typeof result.assistantMessageId === 'number') {
+        // 用后端返回的真实 id 就地替换临时消息，不重拉整页历史（保留已向前加载的更早消息）
+        replaceTempMessages(
+          tempUserId,
+          tempAssistantId,
+          result.userMessageId,
+          result.assistantMessageId,
+          { status: 'SUCCESS', content: result.summary || '生成完成' },
+        )
+      } else {
+        messages.value = messages.value.filter(
+          (item) => item.id !== tempUserId && item.id !== tempAssistantId,
+        )
+      }
       try {
-        const [history, detail] = await Promise.all([
-          getMessagesApi(appId),
-          getPlatformAppApi(appId),
-        ])
-        messages.value = history
-        app.value = detail
+        app.value = await getPlatformAppApi(appId)
       } catch {
-        messages.value = messages.value.filter((item) => item.id >= 0)
+        // 保留旧详情，请求层已提示
       }
       // 拉取最新落盘源码，替换流式缓冲用于完成后的代码展示
       await loadSourceFiles()
@@ -383,10 +513,30 @@ async function send(text = input.value.trim(), automatic = false) {
       }
     },
     onError: (error) => {
-      genFailed.value = true
-      errorText.value = `生成失败（${error.code}）：${error.message}`
-      upsertAssistantMessage(errorText.value)
-      message.error(errorText.value)
+      if (
+        typeof error.assistantMessageId === 'number' &&
+        typeof error.userMessageId === 'number'
+      ) {
+        // 已受理落库的失败：就地替换为真实 id 并标记 FAILED，失败记录已由后端落库
+        genFailed.value = true
+        errorText.value = `生成失败（${error.code}）：${error.message}`
+        replaceTempMessages(
+          tempUserId,
+          tempAssistantId,
+          error.userMessageId,
+          error.assistantMessageId,
+          { status: 'FAILED', content: error.message },
+        )
+        message.error(errorText.value)
+      } else {
+        // 前置校验失败（42900/40010/40300/50300 等）或网络异常：未落库，移除乐观气泡
+        messages.value = messages.value.filter(
+          (item) => item.id !== tempUserId && item.id !== tempAssistantId,
+        )
+        if (!automatic) input.value = text
+        scrollMessages(true)
+        message.error(`生成失败（${error.code}）：${error.message}`)
+      }
     },
     onDone: () => {
       cancelCodeFlush()
@@ -667,6 +817,34 @@ function onAppSaved(updated: PlatformApp) {
       <!-- 左：对话 -->
       <section class="chat-panel">
         <div id="chat-message-list" class="msg-list" @scroll.passive="onChatScroll">
+          <!-- 顶部历史加载状态条：首次历史失败重试 / 向前加载中 / 失败重试 / 没有更多 -->
+          <div v-if="messages.length || historyError" class="history-bar">
+            <button
+              v-if="historyError && !messages.length"
+              type="button"
+              class="history-btn"
+              :disabled="loadingMore"
+              @click="retryHistory"
+            >
+              <span v-if="loadingMore" class="mini-spinner"></span>
+              {{ loadingMore ? '正在加载历史…' : '历史加载失败，点击重试' }}
+            </button>
+            <button
+              v-else-if="loadMoreError"
+              type="button"
+              class="history-btn"
+              :disabled="loadingMore"
+              @click="loadOlder"
+            >
+              加载失败，点击重试
+            </button>
+            <span v-else-if="loadingMore" class="history-status">
+              <span class="mini-spinner"></span>加载中…
+            </span>
+            <span v-else-if="hasMore" class="history-status">上滑加载更早消息</span>
+            <span v-else class="history-status">没有更多历史</span>
+          </div>
+
           <template v-if="messages.length || generating">
             <div class="day-divider"><span>今天 · 和 LULU 一起创作</span></div>
           </template>
@@ -690,10 +868,25 @@ function onAppSaved(updated: PlatformApp) {
             <div v-else class="msg-row ai">
               <div class="avatar avatar-ai"><img :src="mascotAvatar" alt="LULU" /></div>
               <div class="msg-stack">
-                <div class="bubble bubble-ai">
-                  <span v-if="generating && msg.id < 0" class="m-typing"><i></i><i></i><i></i></span>{{
-                    msg.content
-                  }}
+                <div
+                  class="bubble bubble-ai"
+                  :class="{
+                    'bubble-failed': msg.status === 'FAILED',
+                    'bubble-pending': msg.status === 'GENERATING' && msg.id > 0,
+                  }"
+                >
+                  <template v-if="msg.status === 'FAILED'">
+                    <span class="bubble-flag"><AppIcon name="info" />生成失败</span>
+                    <span>{{ msg.content }}</span>
+                  </template>
+                  <template v-else-if="msg.status === 'GENERATING' && msg.id > 0">
+                    <span class="m-typing"><i></i><i></i><i></i></span>AI 正在生成中…
+                  </template>
+                  <template v-else>
+                    <span v-if="generating && msg.id < 0" class="m-typing"><i></i><i></i><i></i></span>{{
+                      msg.content
+                    }}
+                  </template>
                 </div>
                 <div v-if="showCodeCard(msg)" class="code-card">
                   <div class="code-head">

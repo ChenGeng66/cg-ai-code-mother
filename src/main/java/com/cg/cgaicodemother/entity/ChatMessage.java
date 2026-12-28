@@ -28,9 +28,12 @@ public class ChatMessage implements Serializable {
     /** 角色：user / assistant */
     private String role;
 
-    /** 消息内容（user 存原文；assistant 存生成摘要） */
+    /** 消息内容（user 存原文；assistant 成功存摘要、失败存可读错误文案） */
     private String content;
 
-    /** 创建时间 */
+    /** 消息状态：user 固定 SUCCESS；assistant：GENERATING / SUCCESS / FAILED（枚举 ChatMessageStatusEnum） */
+    private String status;
+
+    /** 创建时间（占位 / 用户消息为受理时刻） */
     private LocalDateTime createTime;
 }

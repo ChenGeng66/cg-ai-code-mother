@@ -14,7 +14,6 @@ import com.cg.cgaicodemother.entity.User;
 import com.cg.cgaicodemother.exception.BusinessException;
 import com.cg.cgaicodemother.exception.ErrorCode;
 import com.cg.cgaicodemother.mapper.UserMapper;
-import com.cg.cgaicodemother.utils.JwtUtils;
 import com.cg.cgaicodemother.vo.LoginVO;
 import com.cg.cgaicodemother.vo.UserVO;
 import lombok.extern.slf4j.Slf4j;
@@ -46,13 +45,13 @@ public class UserService {
     private static final String AVATAR_URL_PREFIX = "/api/files/avatar/";
 
     private final UserMapper userMapper;
-    private final JwtUtils jwtUtils;
+    private final SessionService sessionService;
     private final String uploadDir;
 
-    public UserService(UserMapper userMapper, JwtUtils jwtUtils,
+    public UserService(UserMapper userMapper, SessionService sessionService,
                        @org.springframework.beans.factory.annotation.Value("${app.upload.dir:./uploads}") String uploadDir) {
         this.userMapper = userMapper;
-        this.jwtUtils = jwtUtils;
+        this.sessionService = sessionService;
         this.uploadDir = uploadDir;
     }
 
@@ -83,7 +82,7 @@ public class UserService {
     }
 
     /**
-     * 用户登录：账号或密码错误统一返回 40101
+     * 用户登录：账号或密码错误统一返回 40101；成功后创建 Redis 会话并返回不透明 token
      */
     public LoginVO login(UserLoginDTO dto) {
         User user = userMapper.selectOne(new QueryWrapper<User>()
@@ -91,7 +90,7 @@ public class UserService {
         if (user == null || !BCrypt.checkpw(dto.getUserPassword(), user.getUserPassword())) {
             throw new BusinessException(ErrorCode.LOGIN_ERROR);
         }
-        String token = jwtUtils.generateToken(user.getId());
+        String token = sessionService.createSession(user.getId());
         return new LoginVO(token, UserVO.from(user));
     }
 

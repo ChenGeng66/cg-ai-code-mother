@@ -80,6 +80,12 @@
             <version>3.5.19</version>
         </dependency>
 
+        <!-- Redis（分布式会话 SessionService + 生成并发限流 + 注销失效） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
         <!-- LangChain4j（Boot4 专用，声明式 @AiService + 流式模型） -->
         <dependency>
             <groupId>dev.langchain4j</groupId>

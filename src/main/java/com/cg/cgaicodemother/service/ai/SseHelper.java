@@ -1,14 +1,12 @@
 package com.cg.cgaicodemother.service.ai;
 
-import lombok.AllArgsConstructor;
 import lombok.Data;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
-import java.util.Map;
 
 /**
- * SSE 事件推送工具（方案 05 第 4.3 节协议）。
+ * SSE 事件推送工具（方案 05 第 4.3 节协议；方案 15 增补 result / error 消息 id）。
  *
  * <p>事件类型：status / code / result / error。
  */
@@ -33,6 +31,14 @@ public final class SseHelper {
         send(emitter, "error", new ErrorData(code, message));
     }
 
+    /**
+     * 带本轮消息 id 的 error 事件（已受理落库的失败）；前置校验失败传 null。
+     */
+    public static void sendError(SseEmitter emitter, int code, String message,
+                                 Long userMessageId, Long assistantMessageId) {
+        send(emitter, "error", new ErrorData(code, message, userMessageId, assistantMessageId));
+    }
+
     private static void send(SseEmitter emitter, String event, Object data) {
         try {
             emitter.send(SseEmitter.event().name(event).data(data));
@@ -42,23 +48,55 @@ public final class SseHelper {
     }
 
     @Data
-    @AllArgsConstructor
     public static class StatusData {
         private String stage;
         private String message;
+
+        public StatusData() {
+        }
+
+        public StatusData(String stage, String message) {
+            this.stage = stage;
+            this.message = message;
+        }
     }
 
     @Data
-    @AllArgsConstructor
     public static class CodeData {
         private String path;
         private String text;
+
+        public CodeData() {
+        }
+
+        public CodeData(String path, String text) {
+            this.path = path;
+            this.text = text;
+        }
     }
 
     @Data
-    @AllArgsConstructor
     public static class ErrorData {
         private int code;
         private String message;
+        /** 本轮用户消息 id（仅已受理落库的失败有值） */
+        private Long userMessageId;
+        /** 本轮 assistant 消息 id（仅已受理落库的失败有值） */
+        private Long assistantMessageId;
+
+        public ErrorData() {
+        }
+
+        /** 兼容旧调用方：不带消息 id */
+        public ErrorData(int code, String message) {
+            this(code, message, null, null);
+        }
+
+        public ErrorData(int code, String message, Long userMessageId, Long assistantMessageId) {
+            this.code = code;
+            this.message = message;
+            this.userMessageId = userMessageId;
+            this.assistantMessageId = assistantMessageId;
+        }
     }
 }

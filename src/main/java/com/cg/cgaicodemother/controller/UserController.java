@@ -4,9 +4,11 @@ import com.cg.cgaicodemother.common.Result;
 import com.cg.cgaicodemother.dto.UserLoginDTO;
 import com.cg.cgaicodemother.dto.UserRegisterDTO;
 import com.cg.cgaicodemother.dto.UserUpdateDTO;
+import com.cg.cgaicodemother.service.SessionService;
 import com.cg.cgaicodemother.service.UserService;
 import com.cg.cgaicodemother.vo.LoginVO;
 import com.cg.cgaicodemother.vo.UserVO;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,9 +26,11 @@ import org.springframework.web.multipart.MultipartFile;
 public class UserController {
 
     private final UserService userService;
+    private final SessionService sessionService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, SessionService sessionService) {
         this.userService = userService;
+        this.sessionService = sessionService;
     }
 
     /** 注册（公开） */
@@ -47,9 +51,11 @@ public class UserController {
         return Result.success(userService.getCurrentUser());
     }
 
-    /** 注销占位接口（需登录；Token 由前端清除，本期无服务端黑名单） */
+    /** 注销（需登录）：删除当前 token 对应的 Redis 会话，旧 token 立即失效（幂等） */
     @PostMapping("/logout")
-    public Result<Boolean> logout() {
+    public Result<Boolean> logout(HttpServletRequest request) {
+        String token = SessionService.extractBearerToken(request.getHeader("Authorization"));
+        sessionService.removeSession(token);
         return Result.success(true);
     }
 

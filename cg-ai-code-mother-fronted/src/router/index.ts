@@ -95,6 +95,12 @@ const router = createRouter({
       component: () => import('@/views/AdminUserView.vue'),
       meta: { title: '用户管理', requiresAuth: true, requiresAdmin: true },
     },
+    {
+      path: '/admin/chat',
+      name: 'adminChat',
+      component: () => import('@/views/AdminChatView.vue'),
+      meta: { title: '对话监管', requiresAuth: true, requiresAdmin: true },
+    },
   ],
 })
 

@@ -5,6 +5,7 @@ import com.cg.cgaicodemother.ai.dto.GeneratedCode;
 import com.cg.cgaicodemother.enums.AppGenerationTypeEnum;
 import com.cg.cgaicodemother.exception.BusinessException;
 import com.cg.cgaicodemother.exception.ErrorCode;
+import com.cg.cgaicodemother.service.ChatMemoryService;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.service.TokenStream;
 import org.springframework.beans.factory.annotation.Value;
@@ -80,21 +81,32 @@ public class AiGenerationService {
     }
 
     /**
-     * 修改应用：基于当前代码 + 修改需求，沿用应用原模式流式重生成。
+     * 修改应用（无历史记忆场景，旧 ai_app 链路保留使用）：等价于带占位记忆调用。
+     */
+    public GeneratedCode modify(String currentCode, String requirement, AppGenerationTypeEnum type, SseEmitter emitter) {
+        return modify(currentCode, requirement, ChatMemoryService.NO_MEMORY_PLACEHOLDER, type, emitter);
+    }
+
+    /**
+     * 修改应用：基于当前代码 + 历史对话记忆 + 修改需求，沿用应用原模式流式重生成。
      *
      * @param currentCode 当前代码 JSON
      * @param requirement 修改需求
+     * @param memory      历史对话记忆（内部重试时保持不变，仅回灌失败原因）
      * @param type        应用当前生成类型（决定提示词与文件约束）
      * @param emitter     SSE 通道
      * @return 校验通过的生成结果
      */
-    public GeneratedCode modify(String currentCode, String requirement, AppGenerationTypeEnum type, SseEmitter emitter) {
+    public GeneratedCode modify(String currentCode, String requirement, String memory,
+                                AppGenerationTypeEnum type, SseEmitter emitter) {
+        String safeMemory = (memory == null || memory.isBlank())
+                ? ChatMemoryService.NO_MEMORY_PLACEHOLDER : memory;
         return runWithRetry(
                 hint -> {
                     String prompt = hint == null ? requirement : withRetryHint(requirement, hint);
                     return type.isMulti()
-                            ? appGenerator.modifyMulti(currentCode, prompt)
-                            : appGenerator.modifySingle(currentCode, prompt);
+                            ? appGenerator.modifyMulti(currentCode, safeMemory, prompt)
+                            : appGenerator.modifySingle(currentCode, safeMemory, prompt);
                 },
                 type,
                 emitter
