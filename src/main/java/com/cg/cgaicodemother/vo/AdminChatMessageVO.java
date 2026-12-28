@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 管理端对话消息 VO（全局消息列表用，回填应用名与创建者信息）
@@ -26,5 +27,7 @@ public class AdminChatMessageVO implements Serializable {
     private String content;
     /** 消息状态：GENERATING / SUCCESS / FAILED */
     private String status;
+    /** 工具调用轨迹（仅工程项目生成使用；原生应用为 null） */
+    private List<ToolCallVO> toolCalls;
     private LocalDateTime createTime;
 }

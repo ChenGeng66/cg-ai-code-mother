@@ -46,4 +46,22 @@ public class AsyncConfig {
         executor.initialize();
         return executor;
     }
+
+    /**
+     * 工程项目构建任务线程池（方案 18 4.4）：独立于 SSE 生成与部署，避免构建时长挤占其他任务。
+     * core 2 / max 4 / queue 16，拒绝策略抛异常（由 AppBuildService 捕获并回退 FAILED）。
+     */
+    @Bean("projectBuildExecutor")
+    public Executor projectBuildExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(16);
+        executor.setThreadNamePrefix("project-build-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
 }

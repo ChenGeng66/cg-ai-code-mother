@@ -25,6 +25,6 @@ public class AppCreateDTO implements Serializable {
     @Size(max = 256, message = "应用名称不能超过 256 字符")
     private String appName;
 
-    /** 代码生成类型（可选，缺省 single；仅允许 single / multi） */
+    /** 代码生成类型（可选，缺省 single；仅允许 single / multi / vue） */
     private String codeGenType;
 }

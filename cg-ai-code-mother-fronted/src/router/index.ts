@@ -38,6 +38,12 @@ const router = createRouter({
       meta: { title: '应用对话', requiresAuth: true, workspace: true },
     },
     {
+      path: '/app/project/:id',
+      name: 'projectWorkbench',
+      component: () => import('@/views/ProjectWorkbenchView.vue'),
+      meta: { title: '工程项目工作台', requiresAuth: true, workspace: true },
+    },
+    {
       path: '/app/platform/:id',
       name: 'platformAppDetail',
       component: () => import('@/views/PlatformAppDetailView.vue'),

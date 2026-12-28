@@ -32,9 +32,13 @@ const form = reactive({
 })
 
 const isAdmin = computed(() => userStore.isAdmin)
+/** 返回工作台路径：工程项目回工程工作台，其余回对话工作台 */
+const workbenchPath = computed(() =>
+  app.value?.codeGenType === 'vue' ? `/app/project/${appId}` : `/app/chat/${appId}`,
+)
 const backPath = computed(() => {
-  if (route.query.from === 'chat') return `/app/chat/${appId}`
-  return isAdmin.value ? '/admin/app' : `/app/chat/${appId}`
+  if (route.query.from === 'chat') return workbenchPath.value
+  return isAdmin.value ? '/admin/app' : workbenchPath.value
 })
 
 onMounted(async () => {

@@ -10,7 +10,7 @@ import mascotImg from '@/assets/mascot.jpg'
 import { createPlatformAppApi, listFeaturedApi } from '@/api/app'
 import { useAppDisplay } from '@/composables/useAppDisplay'
 import { useUserStore } from '@/stores/user'
-import type { PlatformApp } from '@/types/app'
+import type { GenerateMode, PlatformApp } from '@/types/app'
 import type { PageResult } from '@/types/user'
 
 const route = useRoute()
@@ -23,6 +23,13 @@ const creating = ref(false)
 const promptInput = ref<HTMLTextAreaElement | null>(null)
 const promptShake = ref(false)
 const activeExample = ref('')
+/** 创建形态：单文件页面 / 多文件页面 / 工程项目（Vue 3 + Vite） */
+const formType = ref<GenerateMode>('single')
+const typeOptions: { value: GenerateMode; label: string }[] = [
+  { value: 'single', label: '单文件页面' },
+  { value: 'multi', label: '多文件页面' },
+  { value: 'vue', label: '工程项目' },
+]
 
 /** 精选案例：固定每页 3 件，桌面宽屏一行展示 */
 const featuredQuery = reactive({ appName: '', pageNum: 1, pageSize: 3 })
@@ -123,8 +130,10 @@ async function handleCreate() {
   try {
     const app = await createPlatformAppApi({
       initPrompt: prompt,
+      codeGenType: formType.value,
     })
-    router.push(`/app/chat/${app.id}`)
+    const target = app.codeGenType === 'vue' ? `/app/project/${app.id}` : `/app/chat/${app.id}`
+    router.push(target)
   } catch {
     // 请求层已统一提示错误
   } finally {
@@ -251,6 +260,25 @@ function focusPrompt() {
               placeholder="描述你想创建的网站，比如：一个奶油色的甜品店官网，带菜单和在线预约…"
               @keydown.enter.exact.prevent="handleCreate"
             />
+            <div class="prompt-types" role="radiogroup" aria-label="选择生成形态">
+              <span class="prompt-types-label">生成形态</span>
+              <button
+                v-for="option in typeOptions"
+                :key="option.value"
+                type="button"
+                class="type-chip"
+                :class="{ active: formType === option.value }"
+                role="radio"
+                :aria-checked="formType === option.value"
+                :disabled="creating"
+                @click="formType = option.value"
+              >
+                {{ option.label }}
+              </button>
+            </div>
+            <p v-if="formType === 'vue'" class="type-hint">
+              Vue 3 + Vite 工程，AI 通过工具逐步生成，自动构建，可预览与部署
+            </p>
             <div class="prompt-toolbar">
               <span class="prompt-count"><b>{{ initPrompt.length }}</b> / 2000</span>
               <button

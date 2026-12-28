@@ -80,6 +80,7 @@ public class AppCodeStorage {
      */
     public String save(String codeGenType, Long appId, GeneratedCode code) {
         AppGenerationTypeEnum type = AppGenerationTypeEnum.fromCode(code.mode());
+        rejectProject(type);
         Path finalDir = appDir(codeGenType, appId);
         Path tmpDir = null;
         try {
@@ -103,6 +104,7 @@ public class AppCodeStorage {
      */
     public String overwrite(String codeGenType, Long appId, GeneratedCode code) {
         AppGenerationTypeEnum type = AppGenerationTypeEnum.fromCode(code.mode());
+        rejectProject(type);
         Path finalDir = appDir(codeGenType, appId);
         Path bakDir = finalDir.resolveSibling(finalDir.getFileName() + ".bak-" + IdUtil.getSnowflakeNextIdStr());
         Path tmpDir = null;
@@ -145,6 +147,7 @@ public class AppCodeStorage {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "应用代码不存在");
         }
         AppGenerationTypeEnum type = AppGenerationTypeEnum.of(codeGenType);
+        rejectProject(type);
         Set<String> allowed = type == null ? ALLOWED_PATHS : type.getFilePathSet();
         List<AppFile> result = new ArrayList<>();
         for (String path : type == null ? ALLOWED_PATHS : type.getFilePaths()) {
@@ -225,6 +228,13 @@ public class AppCodeStorage {
         }
         sb.append("]}");
         return sb.toString();
+    }
+
+    /** 工程项目（vue）不走旧固定文件名白名单链路（方案 18 3.7.2） */
+    private static void rejectProject(AppGenerationTypeEnum type) {
+        if (type != null && type.isProject()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "工程项目使用专用工程存储链路");
+        }
     }
 
     /** 源码文件对 */

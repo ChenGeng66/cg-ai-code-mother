@@ -56,6 +56,14 @@ public class AiConfig {
     @Value("${ai.response-format:json_schema}")
     private String responseFormat;
 
+    /** 工程项目（工具调用）单次模型响应输出上限（方案 18 3.3.1） */
+    @Value("${ai.project.max-tokens:16384}")
+    private Integer projectMaxTokens;
+
+    /** 工程项目单次模型 HTTP 调用超时（秒） */
+    @Value("${ai.project.call-timeout-seconds:120}")
+    private Long projectCallTimeoutSeconds;
+
     /**
      * DeepSeek 流式对话模型 bean。
      *
@@ -87,6 +95,42 @@ public class AiConfig {
                 .strictJsonSchema(useJsonSchema)
                 // 关闭思考模式：reasoning token 会混入响应、破坏 JSON 结构
                 // DeepSeek OpenAI 格式用 thinking={"type":"disabled"}（经 customParameters 传）
+                .customParameters(Map.of("thinking", Map.of("type", "disabled")))
+                .logRequests(false)
+                .logResponses(false)
+                .build();
+    }
+
+    /**
+     * 工程项目（工具调用 Agent）流式模型 bean（方案 18 3.3.1）。
+     *
+     * <p>与 {@link #streamingChatModel()} 的差异：
+     * <ul>
+     *     <li><b>不设置 responseFormat</b>：工具调用使用普通文本 + tools 协议，不能启用 JSON Schema；</li>
+     *     <li>{@code parallelToolCalls(false)}：强制工具串行执行，保证 SSE 事件与工具轨迹一一对应；</li>
+     *     <li>maxTokens / timeout 使用 {@code ai.project.*} 独立配置，避免与原生 JSON 生成互相影响。</li>
+     * </ul>
+     * bean 名固定为 "projectStreamingChatModel"，由 ProjectGenerationService 用 @Qualifier 显式注入。
+     */
+    @Bean("projectStreamingChatModel")
+    public OpenAiStreamingChatModel projectStreamingChatModel() {
+        if (projectMaxTokens == null || projectMaxTokens < 1 || projectMaxTokens > DEEPSEEK_MAX_OUTPUT_TOKENS) {
+            throw new IllegalArgumentException("ai.project.max-tokens 必须在 1 ~ " + DEEPSEEK_MAX_OUTPUT_TOKENS
+                    + " 之间（DeepSeek 文档上限 384K），当前值：" + projectMaxTokens);
+        }
+        log.info("工程项目工具调用模型初始化：model={}，maxTokens={}，callTimeout={}s，parallelToolCalls=false",
+                modelName, projectMaxTokens, projectCallTimeoutSeconds);
+
+        return OpenAiStreamingChatModel.builder()
+                .apiKey(apiKey)
+                .baseUrl(baseUrl)
+                .modelName(modelName)
+                .temperature(0.2)
+                .maxTokens(projectMaxTokens)
+                .timeout(Duration.ofSeconds(projectCallTimeoutSeconds))
+                // 工具串行执行：事件与轨迹严格按顺序对应
+                .parallelToolCalls(false)
+                // 关闭思考模式（同原生模型：经 customParameters 传 thinking={"type":"disabled"}）
                 .customParameters(Map.of("thinking", Map.of("type", "disabled")))
                 .logRequests(false)
                 .logResponses(false)

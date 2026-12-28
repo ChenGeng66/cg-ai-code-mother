@@ -33,7 +33,7 @@ import type {
 const route = useRoute()
 const router = useRouter()
 const appId = Number(route.params.id)
-const { formatTime, timeAgo, deployClass, modeText } = useAppDisplay()
+const { formatTime, timeAgo, deployClass, modeText, modeClass } = useAppDisplay()
 const userStore = useUserStore()
 const app = ref<PlatformApp | null>(null)
 const messages = ref<ChatMessage[]>([])
@@ -289,6 +289,11 @@ onMounted(async () => {
     return
   }
   app.value = detailRes.value
+  // 工程项目使用专用工作台（工具时间线 / 预览 / 源码 / 构建日志）
+  if (app.value.codeGenType === 'vue') {
+    await router.replace(`/app/project/${appId}`)
+    return
+  }
   loaded.value = true
   await loadDeploy()
 
@@ -785,7 +790,13 @@ function onAppSaved(updated: PlatformApp) {
           </div>
           <span class="ws-app-meta">
             <b class="dot"></b>
-            {{ app?.codeGenType === 'multi' ? '多文件网站' : '单文件网站' }}
+            {{
+              app?.codeGenType === 'vue'
+                ? '工程项目（Vue 3）'
+                : app?.codeGenType === 'multi'
+                  ? '多文件网站'
+                  : '单文件网站'
+            }}
             <template v-if="app?.createTime"> · {{ timeAgo(app.createTime) }}创建</template>
           </span>
         </div>
@@ -1032,7 +1043,7 @@ function onAppSaved(updated: PlatformApp) {
           <div>
             <dt>生成模式</dt>
             <dd>
-              <span class="type-pill" :class="app.codeGenType === 'multi' ? 'multi' : 'single'">
+              <span class="type-pill" :class="modeClass(app.codeGenType)">
                 {{ modeText(app.codeGenType) }}
               </span>
             </dd>

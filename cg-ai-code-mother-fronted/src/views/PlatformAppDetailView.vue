@@ -9,6 +9,7 @@ import {
   getAdminAppApi,
   getPlatformAppApi,
   getPlatformPreviewApi,
+  getProjectPreviewApi,
   listFeaturedApi,
 } from '@/api/app'
 import { useAppDisplay } from '@/composables/useAppDisplay'
@@ -18,7 +19,7 @@ import type { PlatformApp } from '@/types/app'
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
-const { formatTime, modeText, deployText, deployClass } = useAppDisplay()
+const { formatTime, modeText, modeClass, deployText, deployClass } = useAppDisplay()
 const appId = Number(route.params.id)
 const loading = ref(false)
 const app = ref<PlatformApp | null>(null)
@@ -27,6 +28,7 @@ const previewUrl = ref('')
 const previewKey = ref(0)
 
 const isOwner = computed(() => Boolean(userStore.user && app.value?.userId === userStore.user.id))
+const isProject = computed(() => app.value?.codeGenType === 'vue')
 const canPreview = computed(() => Boolean(previewHtml.value || previewUrl.value))
 
 const ownerName = computed(() => {
@@ -37,12 +39,19 @@ const ownerName = computed(() => {
 const addressText = computed(() => {
   if (previewUrl.value) return previewUrl.value
   if (previewHtml.value) return 'your-app.preview / 实时预览'
+  if (isProject.value) return '工程项目 · 构建成功后可在工作台预览'
   return '等待生成或部署'
 })
 
 const noteText = computed(() => {
-  if (previewUrl.value) return '这是应用部署后的真实页面效果，已经可以直接分享给朋友啦。'
+  if (previewUrl.value) {
+    if (app.value?.deployStatus === 'DEPLOYED') {
+      return '这是应用部署后的真实页面效果，已经可以直接分享给朋友啦。'
+    }
+    return '这是工程项目最新构建产物的预览效果，部署之后就能把链接分享给朋友啦。'
+  }
   if (previewHtml.value) return '这是当前生成的最新效果，部署之后就能把链接分享给朋友啦。'
+  if (isProject.value) return '工程项目由 AI 通过工具逐步生成并自动构建，进入工作台即可对话、预览与部署。'
   return '这个应用还没有可预览的页面，进入对话工作台和 LULU 聊聊吧。'
 })
 
@@ -66,8 +75,20 @@ onMounted(async () => {
     if (app.value.deployUrl && app.value.deployStatus === 'DEPLOYED') {
       previewUrl.value = app.value.deployUrl
     } else if (isOwner.value && app.value.generated === 1) {
-      const preview = await getPlatformPreviewApi(appId)
-      previewHtml.value = preview.html
+      if (app.value.codeGenType === 'vue') {
+        // 工程项目不使用内联 HTML 预览：构建成功后取签名预览地址
+        if (app.value.buildStatus === 'SUCCESS') {
+          try {
+            const vo = await getProjectPreviewApi(appId)
+            previewUrl.value = vo.previewUrl
+          } catch {
+            // 预览地址获取失败时展示空态，不阻断详情页
+          }
+        }
+      } else {
+        const preview = await getPlatformPreviewApi(appId)
+        previewHtml.value = preview.html
+      }
     }
   } catch (error) {
     message.error(error instanceof Error ? error.message : '加载应用失败')
@@ -94,7 +115,7 @@ function refreshPreview() {
 }
 
 function enterChat() {
-  router.push(`/app/chat/${appId}`)
+  router.push(isProject.value ? `/app/project/${appId}` : `/app/chat/${appId}`)
 }
 
 // 编辑应用信息：在当前页弹出编辑弹窗，不跳转独立编辑页
@@ -169,16 +190,28 @@ function goBack() {
             />
             <div v-else class="no-preview">
               <img :src="mascotAvatar" alt="LULU" />
-              <h3>{{ app.generated === 1 ? '应用还没部署上线' : '应用还没有生成网站' }}</h3>
+              <h3>
+                {{
+                  isProject
+                    ? app.generated === 1
+                      ? '工程项目还没有可预览的构建产物'
+                      : '工程项目还没有生成'
+                    : app.generated === 1
+                      ? '应用还没部署上线'
+                      : '应用还没有生成网站'
+                }}
+              </h3>
               <p>
                 {{
-                  app.generated === 1
-                    ? '部署之后这里就会显示线上效果，还能把链接分享给朋友。'
-                    : '进入对话工作台，和 LULU 聊聊你想要什么样的网站吧。'
+                  isProject
+                    ? '进入工程工作台，LULU 会用工具逐步搭建 Vue 3 工程并自动构建，完成后就能预览和部署。'
+                    : app.generated === 1
+                      ? '部署之后这里就会显示线上效果，还能把链接分享给朋友。'
+                      : '进入对话工作台，和 LULU 聊聊你想要什么样的网站吧。'
                 }}
               </p>
               <button v-if="isOwner" type="button" class="btn btn-primary btn-sm" @click="enterChat">
-                <AppIcon name="msg" />进入对话工作台
+                <AppIcon name="msg" />{{ isProject ? '进入工程工作台' : '进入对话工作台' }}
               </button>
             </div>
           </div>
@@ -210,7 +243,7 @@ function goBack() {
             <div>
               <dt>生成模式</dt>
               <dd>
-                <span class="type-pill" :class="app.codeGenType === 'multi' ? 'multi' : 'single'">
+                <span class="type-pill" :class="modeClass(app.codeGenType)">
                   {{ modeText(app.codeGenType) }}
                 </span>
               </dd>
@@ -248,7 +281,7 @@ function goBack() {
               <AppIcon name="globe" />访问线上网站
             </a>
             <button v-if="isOwner" type="button" class="btn btn-ghost btn-block" @click="enterChat">
-              <AppIcon name="msg" />进入对话工作台
+              <AppIcon name="msg" />{{ isProject ? '进入工程工作台' : '进入对话工作台' }}
             </button>
             <button
               v-if="isOwner || userStore.isAdmin"

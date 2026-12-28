@@ -10,9 +10,12 @@ export type CodeKind = 'html' | 'css' | 'js' | 'other'
 
 export function codeKind(path?: string | null): CodeKind {
   const name = (path || '').toLowerCase()
-  if (name.endsWith('.html') || name.endsWith('.htm')) return 'html'
+  // Vue SFC 复用 HTML 分词器（标签 / script / style 基本结构可覆盖）
+  if (name.endsWith('.vue') || name.endsWith('.html') || name.endsWith('.htm')) return 'html'
   if (name.endsWith('.css')) return 'css'
-  if (name.endsWith('.js') || name.endsWith('.mjs') || name.endsWith('.ts')) return 'js'
+  if (name.endsWith('.js') || name.endsWith('.mjs') || name.endsWith('.ts') || name.endsWith('.json')) {
+    return 'js'
+  }
   return 'other'
 }
 

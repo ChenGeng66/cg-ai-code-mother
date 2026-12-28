@@ -1,0 +1,528 @@
+package com.cg.cgaicodemother.service.project;
+
+import cn.hutool.core.util.StrUtil;
+import com.cg.cgaicodemother.ai.VueProjectGenerator;
+import com.cg.cgaicodemother.ai.dto.ProjectGenResult;
+import com.cg.cgaicodemother.exception.BusinessException;
+import com.cg.cgaicodemother.exception.ErrorCode;
+import com.cg.cgaicodemother.service.ChatMemoryService;
+import com.cg.cgaicodemother.service.ai.SseHelper;
+import com.cg.cgaicodemother.vo.ToolCallVO;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
+import dev.langchain4j.service.AiServices;
+import dev.langchain4j.service.TokenStream;
+import dev.langchain4j.service.tool.BeforeToolExecution;
+import dev.langchain4j.service.tool.ToolErrorContext;
+import dev.langchain4j.service.tool.ToolErrorHandlerResult;
+import dev.langchain4j.service.tool.ToolExecution;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+/**
+ * 工程项目生成编排服务（方案 18 3.3 / 3.6）：工具调用 Agent + SSE text/tool 流式 + 校验修复重试。
+ *
+ * <p>核心链路：
+ * <pre>
+ *   workDir = 首次 ? createFromTemplate() : copyToTemp(appId)
+ *   for attempt in 0..retry:
+ *       runAgent(workDir, instruction)   // AiServices 组装 + TokenStream 多步工具调用
+ *       ProjectValidator 结构校验通过 → 返回 ProjectGenResult
+ *       未通过 → SSE status(REPAIR) → 同一工作目录补修（指令带失败原因）
+ *   重试耗尽 → 50015；失败清理临时工作目录，原代码/构建状态不受影响
+ * </pre>
+ *
+ * <p>所有 SSE 推送均为 safe 包裹：浏览器断开不影响生成继续执行、落库与限流释放（方案 18 9.1）。
+ */
+@Service
+public class ProjectGenerationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ProjectGenerationService.class);
+
+    /** 文本增量合并推送：累计字符数达到该值即推送一次（与原生生成的合批策略一致） */
+    private static final int TEXT_FLUSH_CHARS = 32;
+    /** 文本增量合并推送：距上次推送超过该毫秒数即推送一次 */
+    private static final long TEXT_FLUSH_INTERVAL_MILLIS = 30;
+    /** 摘要最大长度（方案 18 3.5） */
+    private static final int SUMMARY_MAX_LENGTH = 100;
+    /** 轨迹摘要最大长度（与 ProjectFileTools 一致） */
+    private static final int TRACE_SUMMARY_MAX_LENGTH = 120;
+
+    private final OpenAiStreamingChatModel projectStreamingChatModel;
+    private final ProjectCodeStorage projectCodeStorage;
+    private final ProjectValidator projectValidator;
+    private final ObjectMapper objectMapper;
+    private final int maxSteps;
+    private final int maxRetry;
+    private final int maxFiles;
+    private final long maxFileBytes;
+    private final long maxTotalBytes;
+    private final long totalTimeoutSeconds;
+    /** 系统提示词（启动时从 classpath 加载缓存，原样使用） */
+    private final String systemPrompt;
+
+    public ProjectGenerationService(@Qualifier("projectStreamingChatModel") OpenAiStreamingChatModel projectStreamingChatModel,
+                                    ProjectCodeStorage projectCodeStorage,
+                                    ProjectValidator projectValidator,
+                                    ObjectMapper objectMapper,
+                                    @Value("${ai.project.max-steps:50}") int maxSteps,
+                                    @Value("${ai.project.retry:1}") int maxRetry,
+                                    @Value("${ai.project.total-timeout-seconds:300}") long totalTimeoutSeconds,
+                                    @Value("${ai.project.max-files:30}") int maxFiles,
+                                    @Value("${ai.project.max-file-bytes:204800}") long maxFileBytes,
+                                    @Value("${ai.project.max-total-bytes:1572864}") long maxTotalBytes) {
+        this.projectStreamingChatModel = projectStreamingChatModel;
+        this.projectCodeStorage = projectCodeStorage;
+        this.projectValidator = projectValidator;
+        this.objectMapper = objectMapper;
+        this.maxSteps = maxSteps;
+        this.maxRetry = maxRetry;
+        this.totalTimeoutSeconds = totalTimeoutSeconds;
+        this.maxFiles = maxFiles;
+        this.maxFileBytes = maxFileBytes;
+        this.maxTotalBytes = maxTotalBytes;
+        this.systemPrompt = loadSystemPrompt();
+    }
+
+    /**
+     * 执行一次工程项目生成/修改（首次：模板种子；修改：复制当前工程到临时目录）。
+     *
+     * <p>成功返回后临时工作目录仍然存在，由调用方（{@code AppChatFacade}）落盘；
+     * 失败时本方法已清理临时目录并抛出 {@link BusinessException}，原工程不受影响。
+     *
+     * @param first       是否首次生成
+     * @param appId       应用 id
+     * @param requirement 本轮实际需求（首轮已完成 initPrompt 兜底）
+     * @param memory      历史对话记忆（仅修改场景使用，可空）
+     * @param emitter     SSE 通道
+     * @param trace       工具调用轨迹（出参：本轮所有工具调用记录，失败时保留部分轨迹）
+     * @return 生成结果（摘要 + 文件数）
+     */
+    public ProjectGenResult generate(boolean first, Long appId, String requirement, String memory,
+                                     SseEmitter emitter, List<ToolCallVO> trace) {
+        Path workDir = first ? projectCodeStorage.createFromTemplate() : projectCodeStorage.copyToTemp(appId);
+        long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(totalTimeoutSeconds);
+        boolean success = false;
+        try {
+            String instruction = buildInstruction(first, requirement, memory);
+            for (int attempt = 0; attempt <= maxRetry; attempt++) {
+                if (System.nanoTime() >= deadlineNanos) {
+                    throw new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "工程项目生成超时，请稍后重试");
+                }
+                AgentRun run = runAgent(workDir, instruction, emitter, trace, deadlineNanos);
+                ProjectValidator.ValidationResult validation = projectValidator.validate(workDir);
+                if (validation.ok()) {
+                    String fallback = (first ? "已生成工程项目（" : "已更新工程项目（")
+                            + validation.fileCount() + " 个文件）";
+                    String summary = buildSummary(run.finalText(), fallback);
+                    success = true;
+                    return new ProjectGenResult(summary, validation.fileCount(), workDir);
+                }
+                if (attempt < maxRetry) {
+                    safeSendStatus(emitter, "REPAIR",
+                            "工程结构校验未通过，正在修复（第 " + (attempt + 1) + " 次）");
+                    instruction = buildRepairInstruction(validation.errors());
+                } else {
+                    throw new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR,
+                            "工程项目结构校验未通过：" + String.join("；", validation.errors()));
+                }
+            }
+            // 循环必在内部返回或抛出，此处置兜底
+            throw new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "工程项目生成失败，请稍后重试");
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("工程项目生成异常 appId={}", appId, e);
+            throw new BusinessException(ErrorCode.AI_CALL_ERROR, "AI 调用失败，请稍后重试");
+        } finally {
+            if (!success) {
+                // 失败清理临时目录：未保存成功不动旧代码与旧构建产物
+                projectCodeStorage.deleteTemp(workDir);
+            }
+        }
+    }
+
+    // ==================== Agent 组装与单次运行 ====================
+
+    /**
+     * 单次 Agent 运行：用 AiServices 组装带本轮文件工具的 {@link VueProjectGenerator}，
+     * 通过 TokenStream 挂载流式回调并等待本轮结束（含多步工具调用循环）。
+     */
+    private AgentRun runAgent(Path workDir, String instruction, SseEmitter emitter,
+                              List<ToolCallVO> trace, long deadlineNanos) {
+        ProjectFileTools tools = new ProjectFileTools(workDir, trace, maxFiles, maxFileBytes, maxTotalBytes);
+        RunCallbacks callbacks = new RunCallbacks(emitter, trace, objectMapper);
+
+        VueProjectGenerator agent = AiServices.builder(VueProjectGenerator.class)
+                .streamingChatModel(projectStreamingChatModel)
+                .systemMessage(systemPrompt)
+                .tools(tools)
+                .maxToolCallingRoundTrips(maxSteps)
+                .maxSequentialToolsInvocations(maxSteps)
+                .beforeToolExecution(callbacks::onBeforeToolExecution)
+                .afterToolExecution(callbacks::onAfterToolExecution)
+                .toolArgumentsErrorHandler(callbacks::onToolArgumentsError)
+                .toolExecutionErrorHandler(callbacks::onToolExecutionError)
+                .build();
+
+        TokenStream stream = agent.generate(instruction);
+        CompletableFuture<ChatResponse> finished = new CompletableFuture<>();
+        StringBuilder pendingText = new StringBuilder();
+        long[] lastFlushAt = {System.nanoTime()};
+
+        stream
+                .onPartialResponse(token -> {
+                    if (finished.isDone() || token == null || token.isEmpty()) {
+                        return;
+                    }
+                    synchronized (pendingText) {
+                        pendingText.append(token);
+                        long now = System.nanoTime();
+                        boolean intervalReached = TimeUnit.NANOSECONDS.toMillis(now - lastFlushAt[0])
+                                >= TEXT_FLUSH_INTERVAL_MILLIS;
+                        if (intervalReached || pendingText.length() >= TEXT_FLUSH_CHARS) {
+                            flushText(emitter, pendingText);
+                            lastFlushAt[0] = now;
+                        }
+                    }
+                })
+                .onCompleteResponse(response -> {
+                    if (finished.isDone()) {
+                        return;
+                    }
+                    synchronized (pendingText) {
+                        flushText(emitter, pendingText);
+                    }
+                    finished.complete(response);
+                })
+                .onError(t -> finished.completeExceptionally(t));
+        stream.start();
+
+        try {
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            if (remainingNanos <= 0) {
+                finished.completeExceptionally(new TimeoutException("生成超时"));
+                throw new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "工程项目生成超时，请稍后重试");
+            }
+            ChatResponse response = finished.get(remainingNanos, TimeUnit.NANOSECONDS);
+            String finalText = null;
+            if (response != null && response.aiMessage() != null) {
+                finalText = response.aiMessage().text();
+            }
+            return new AgentRun(finalText);
+        } catch (TimeoutException e) {
+            // 标记结束：后续迟到的回调不再推送 SSE
+            finished.completeExceptionally(e);
+            throw new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "工程项目生成超时，请稍后重试");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            throw mapAgentError(cause);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            finished.completeExceptionally(e);
+            throw new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "工程项目生成被中断，请稍后重试");
+        }
+    }
+
+    /** 模型/Agent 异常映射：BusinessException 原样抛出；步数/轮次超限 → 50015；其余 → 50010 */
+    private BusinessException mapAgentError(Throwable cause) {
+        if (cause instanceof BusinessException be) {
+            return be;
+        }
+        if (cause instanceof TimeoutException) {
+            return new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "工程项目生成超时，请稍后重试");
+        }
+        String message = cause.getMessage() == null ? "" : cause.getMessage();
+        String lower = message.toLowerCase();
+        if (lower.contains("exceeded") || lower.contains("round trips") || lower.contains("tool call")) {
+            log.warn("工程项目生成超过工具调用上限: {}", message);
+            return new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "工具调用步数超过上限，请稍后重试");
+        }
+        log.warn("工程项目模型调用失败: {}", message, cause);
+        return new BusinessException(ErrorCode.AI_CALL_ERROR, "AI 调用失败，请稍后重试");
+    }
+
+    // ==================== 指令构造（方案 18 3.3.3） ====================
+
+    /** 首次 / 继续修改指令 */
+    private String buildInstruction(boolean first, String requirement, String memory) {
+        if (first) {
+            return "用户需求：" + requirement
+                    + "\n\n请先给出简短的网站生成计划，再使用文件写入工具依次创建每个文件，最后给出简短的生成完毕提示。";
+        }
+        String safeMemory = StrUtil.blankToDefault(memory, ChatMemoryService.NO_MEMORY_PLACEHOLDER);
+        return "当前应用已有工程项目源码（已放在工作目录内，可用 list_files / read_file 查看，所有文件以工作目录当前内容为准）。\n"
+                + "历史对话记忆（此前成功轮次，仅用于理解迭代意图；与当前代码或本次修改需求冲突时，以当前代码和本次修改需求为准）：\n"
+                + safeMemory + "\n"
+                + "本次修改需求：" + requirement
+                + "\n\n请在现有工程基础上使用工具修改/新增/删除文件，最后给出简短的修改完毕提示。";
+    }
+
+    /** 结构校验修复指令（复用同一工作目录，仅补齐/修正问题） */
+    private String buildRepairInstruction(List<String> errors) {
+        String reason = errors == null || errors.isEmpty() ? "未通过" : String.join("；", errors);
+        return "项目结构校验未通过：" + reason + "。请使用工具修正以上问题，其他已满足需求的内容保持不变。";
+    }
+
+    // ==================== SSE 推送（全部 safe 包裹） ====================
+
+    private static void flushText(SseEmitter emitter, StringBuilder pending) {
+        if (pending.length() == 0) {
+            return;
+        }
+        String chunk = pending.toString();
+        pending.setLength(0);
+        safeSendText(emitter, chunk);
+    }
+
+    private static void safeSendText(SseEmitter emitter, String text) {
+        try {
+            SseHelper.sendText(emitter, text);
+        } catch (Exception e) {
+            log.debug("SSE text 事件推送失败: {}", e.getMessage());
+        }
+    }
+
+    private static void safeSendStatus(SseEmitter emitter, String stage, String message) {
+        try {
+            SseHelper.sendStatus(emitter, stage, message);
+        } catch (Exception e) {
+            log.debug("SSE status 事件推送失败 stage={}: {}", stage, e.getMessage());
+        }
+    }
+
+    private static void safeSendTool(SseEmitter emitter, SseHelper.ToolData data) {
+        try {
+            SseHelper.sendTool(emitter, data);
+        } catch (Exception e) {
+            log.debug("SSE tool 事件推送失败 tool={}: {}", data.getTool(), e.getMessage());
+        }
+    }
+
+    // ==================== 辅助 ====================
+
+    /** 系统提示词从 classpath 加载（AppGenerationTypeEnum.VUE 指向的资源） */
+    private String loadSystemPrompt() {
+        String resource = com.cg.cgaicodemother.enums.AppGenerationTypeEnum.VUE.getPromptResource();
+        ClassPathResource classPathResource = new ClassPathResource(resource);
+        try (InputStream in = classPathResource.getInputStream()) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("加载工程项目系统提示词失败: " + resource, e);
+        }
+    }
+
+    /** 摘要：取最终 assistant 文本去空白截取 ≤100 字，为空回退默认文案 */
+    static String buildSummary(String finalText, String fallback) {
+        if (finalText != null) {
+            String compact = finalText.replaceAll("\\s+", " ").trim();
+            if (!compact.isEmpty()) {
+                return compact.length() <= SUMMARY_MAX_LENGTH
+                        ? compact : compact.substring(0, SUMMARY_MAX_LENGTH);
+            }
+        }
+        return fallback;
+    }
+
+    private static String truncateSummary(String summary) {
+        if (summary == null) {
+            return "";
+        }
+        String oneLine = summary.replaceAll("\\s+", " ").trim();
+        return oneLine.length() <= TRACE_SUMMARY_MAX_LENGTH
+                ? oneLine : oneLine.substring(0, TRACE_SUMMARY_MAX_LENGTH);
+    }
+
+    /** 从工具调用参数 JSON 宽松解析 path（解析失败返回 null，不影响主流程） */
+    private static String extractPath(ObjectMapper objectMapper, String arguments) {
+        if (arguments == null || arguments.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(arguments);
+            if (node != null && node.has("path") && node.get("path").isTextual()) {
+                String path = node.get("path").asText();
+                return path.isBlank() ? null : path;
+            }
+        } catch (Exception ignored) {
+            // 参数 JSON 非法：交由错误处理器回灌模型
+        }
+        return null;
+    }
+
+    /** 单次 Agent 运行结果 */
+    private record AgentRun(String finalText) {
+    }
+
+    /**
+     * 工具调用事件与轨迹回调状态（每次 runAgent 一个实例）。
+     *
+     * <p>事件顺序：before → SSE tool(start)；after → 匹配工具内部已记录的轨迹（缺失则补全）→ SSE tool(end)。
+     * 参数错误 / 执行异常由对应 handler 兜底发送 start（若未发送）+ 记录 failed 轨迹 + SSE tool(end)。
+     */
+    private static final class RunCallbacks {
+
+        private final SseEmitter emitter;
+        private final List<ToolCallVO> trace;
+        private final ObjectMapper objectMapper;
+        /** 已发送 start 事件的请求 key（按请求 id 或 name+arguments 去重） */
+        private final Set<String> startedKeys = new HashSet<>();
+        /** before 记录的本轮调用对应轨迹起始大小，用于判断工具内部是否已记录轨迹 */
+        private int traceSizeAtStart = -1;
+        private String currentTool;
+        private String currentPath;
+
+        private RunCallbacks(SseEmitter emitter, List<ToolCallVO> trace, ObjectMapper objectMapper) {
+            this.emitter = emitter;
+            this.trace = trace;
+            this.objectMapper = objectMapper;
+        }
+
+        void onBeforeToolExecution(BeforeToolExecution before) {
+            ToolExecutionRequest request = before == null ? null : before.request();
+            if (request == null) {
+                return;
+            }
+            String tool = request.name();
+            String path = extractPath(objectMapper, request.arguments());
+            int sizeAtStart = traceSize();
+            synchronized (this) {
+                currentTool = tool;
+                currentPath = path;
+                traceSizeAtStart = sizeAtStart;
+            }
+            String key = requestKey(request);
+            boolean firstStart;
+            synchronized (startedKeys) {
+                firstStart = startedKeys.add(key);
+            }
+            if (firstStart) {
+                safeSendTool(emitter, SseHelper.ToolData.start(tool, path));
+            }
+        }
+
+        void onAfterToolExecution(ToolExecution execution) {
+            ToolExecutionRequest request = execution == null ? null : execution.request();
+            String tool = request == null ? null : request.name();
+            String path = extractPath(objectMapper, request == null ? null : request.arguments());
+            if (tool == null) {
+                synchronized (this) {
+                    tool = currentTool;
+                    path = currentPath;
+                }
+            }
+            String effectiveTool = tool;
+            String effectivePath = path;
+            if (effectiveTool == null || effectivePath == null) {
+                synchronized (this) {
+                    if (effectiveTool == null) {
+                        effectiveTool = currentTool;
+                    }
+                    if (effectivePath == null) {
+                        effectivePath = currentPath;
+                    }
+                }
+            }
+            // 锁顺序固定：先读 this 的起始基线（释放后）再读 trace，避免与 onBefore 交叉加锁死锁
+            int baseSize;
+            synchronized (this) {
+                baseSize = traceSizeAtStart;
+            }
+            ToolCallVO entry = null;
+            if (baseSize >= 0) {
+                synchronized (trace) {
+                    if (trace.size() > baseSize) {
+                        // 工具内部已记录轨迹（成功或业务失败）：直接使用
+                        entry = trace.get(trace.size() - 1);
+                    }
+                }
+            }
+            if (entry == null) {
+                // 兜底：工具未留痕（如框架层异常）时按 ToolExecution 补全轨迹
+                String status = execution != null && execution.hasFailed() ? "failed" : "success";
+                String summary = execution == null ? "执行完毕"
+                        : truncateSummary(execution.hasFailed()
+                        ? "执行失败：" + execution.result() : execution.result());
+                entry = new ToolCallVO(effectiveTool, effectivePath, status, summary);
+                synchronized (trace) {
+                    trace.add(entry);
+                }
+            }
+            String status = entry.getStatus() == null ? "success" : entry.getStatus();
+            String summary = entry.getSummary() == null ? "" : entry.getSummary();
+            safeSendTool(emitter, SseHelper.ToolData.end(effectiveTool, effectivePath, status, truncateSummary(summary)));
+        }
+
+        ToolErrorHandlerResult onToolArgumentsError(Throwable error, ToolErrorContext context) {
+            ToolExecutionRequest request = context == null ? null : context.toolExecutionRequest();
+            String tool = request == null || request.name() == null ? "unknown" : request.name();
+            String path = extractPath(objectMapper, request == null ? null : request.arguments());
+            String reason = error == null || error.getMessage() == null ? "参数格式不正确" : error.getMessage();
+            String summary = truncateSummary("参数解析失败：" + reason);
+            ensureStartedAndRecord(request, tool, path, summary);
+            String message = "工具调用参数解析失败：" + reason + "。请检查参数 JSON 格式后重试。";
+            return ToolErrorHandlerResult.text(message);
+        }
+
+        ToolErrorHandlerResult onToolExecutionError(Throwable error, ToolErrorContext context) {
+            ToolExecutionRequest request = context == null ? null : context.toolExecutionRequest();
+            String tool = request == null || request.name() == null ? "unknown" : request.name();
+            String path = extractPath(objectMapper, request == null ? null : request.arguments());
+            String reason = error == null || error.getMessage() == null ? "执行异常" : error.getMessage();
+            String summary = truncateSummary("执行异常：" + reason);
+            ensureStartedAndRecord(request, tool, path, summary);
+            String message = "工具执行异常：" + reason + "。请调整参数或换一种方式后重试。";
+            return ToolErrorHandlerResult.text(message);
+        }
+
+        /** 框架层错误兜底：未发送过 start 则补发，并追加 failed 轨迹与 end 事件 */
+        private void ensureStartedAndRecord(ToolExecutionRequest request, String tool, String path, String summary) {
+            String key = request == null ? tool + "|" + System.nanoTime() : requestKey(request);
+            boolean firstStart;
+            synchronized (startedKeys) {
+                firstStart = startedKeys.add(key);
+            }
+            if (firstStart) {
+                safeSendTool(emitter, SseHelper.ToolData.start(tool, path));
+            }
+            synchronized (trace) {
+                trace.add(ToolCallVO.failed(tool, path, summary));
+            }
+            safeSendTool(emitter, SseHelper.ToolData.end(tool, path, "failed", summary));
+        }
+
+        private int traceSize() {
+            synchronized (trace) {
+                return trace.size();
+            }
+        }
+
+        private static String requestKey(ToolExecutionRequest request) {
+            if (request.id() != null && !request.id().isBlank()) {
+                return request.id();
+            }
+            return request.name() + "|" + (request.arguments() == null ? "" : request.arguments());
+        }
+    }
+}

@@ -4,6 +4,8 @@ import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.cg.cgaicodemother.context.UserContext;
 import com.cg.cgaicodemother.entity.App;
+import com.cg.cgaicodemother.enums.AppGenerationTypeEnum;
+import com.cg.cgaicodemother.enums.BuildStatusEnum;
 import com.cg.cgaicodemother.enums.DeployStatusEnum;
 import com.cg.cgaicodemother.exception.BusinessException;
 import com.cg.cgaicodemother.exception.ErrorCode;
@@ -11,6 +13,7 @@ import com.cg.cgaicodemother.exception.ThrowUtils;
 import com.cg.cgaicodemother.mapper.AppMapper;
 import com.cg.cgaicodemother.service.ai.AppCodeStorage;
 import com.cg.cgaicodemother.service.ai.AppDeployStorage;
+import com.cg.cgaicodemother.service.project.AppBuildStorage;
 import com.cg.cgaicodemother.vo.DeployVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -36,17 +39,20 @@ public class AppDeployService {
     private final AppMapper appMapper;
     private final AppCodeStorage appCodeStorage;
     private final AppDeployStorage appDeployStorage;
+    private final AppBuildStorage appBuildStorage;
     private final Executor deployExecutor;
     private final String publicBaseUrl;
 
     public AppDeployService(AppMapper appMapper,
                             AppCodeStorage appCodeStorage,
                             AppDeployStorage appDeployStorage,
+                            AppBuildStorage appBuildStorage,
                             @Qualifier("deployExecutor") Executor deployExecutor,
                             @Value("${deploy.public-base-url:http://localhost:8090}") String publicBaseUrl) {
         this.appMapper = appMapper;
         this.appCodeStorage = appCodeStorage;
         this.appDeployStorage = appDeployStorage;
+        this.appBuildStorage = appBuildStorage;
         this.deployExecutor = deployExecutor;
         this.publicBaseUrl = publicBaseUrl;
     }
@@ -60,8 +66,19 @@ public class AppDeployService {
         App app = getOwnedApp(userId, appId);
 
         boolean generated = app.getGenerated() != null && app.getGenerated() == 1;
-        ThrowUtils.throwIf(!generated || !appCodeStorage.hasCode(app.getCodeGenType(), appId),
-                ErrorCode.DEPLOY_NOT_READY);
+        AppGenerationTypeEnum type = AppGenerationTypeEnum.of(app.getCodeGenType());
+        if (type != null && type.isProject()) {
+            // 工程项目：部署的是构建产物 dist，需构建成功（方案 18 6.1）
+            ThrowUtils.throwIf(BuildStatusEnum.BUILDING.matches(app.getBuildStatus()),
+                    ErrorCode.BUILD_NOT_READY, "项目正在构建中，请稍候");
+            ThrowUtils.throwIf(!BuildStatusEnum.SUCCESS.matches(app.getBuildStatus())
+                            || !appBuildStorage.hasDistIndex(appId),
+                    ErrorCode.BUILD_NOT_READY, "项目构建成功后才能部署");
+        } else {
+            // 原生应用：沿用既有「已生成 + 代码存在」校验
+            ThrowUtils.throwIf(!generated || !appCodeStorage.hasCode(app.getCodeGenType(), appId),
+                    ErrorCode.DEPLOY_NOT_READY);
+        }
         ThrowUtils.throwIf(DeployStatusEnum.DEPLOYING.getCode().equals(app.getDeployStatus()),
                 ErrorCode.DEPLOY_IN_PROGRESS);
         ThrowUtils.throwIf(StrUtil.isBlank(app.getDeployKey()), ErrorCode.OPERATION_ERROR, "应用部署标识缺失");

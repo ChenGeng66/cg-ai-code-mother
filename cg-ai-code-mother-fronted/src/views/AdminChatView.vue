@@ -390,6 +390,9 @@ onMounted(fetchMessages)
                 正在生成中…
               </template>
               <template v-else>{{ msg.content }}</template>
+              <div v-if="msg.toolCalls && msg.toolCalls.length" class="drawer-tools">
+                调用了 {{ msg.toolCalls.length }} 个工具
+              </div>
               <time>{{ formatTime(msg.createTime) }}</time>
             </div>
           </div>

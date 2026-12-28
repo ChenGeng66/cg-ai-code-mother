@@ -1,10 +1,13 @@
 package com.cg.cgaicodemother.service;
 
 import cn.hutool.core.util.StrUtil;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.cg.cgaicodemother.ai.dto.GeneratedCode;
+import com.cg.cgaicodemother.ai.dto.ProjectGenResult;
 import com.cg.cgaicodemother.dto.ChatToGenCodeDTO;
 import com.cg.cgaicodemother.entity.App;
 import com.cg.cgaicodemother.enums.AppGenerationTypeEnum;
+import com.cg.cgaicodemother.enums.BuildStatusEnum;
 import com.cg.cgaicodemother.exception.BusinessException;
 import com.cg.cgaicodemother.exception.ErrorCode;
 import com.cg.cgaicodemother.exception.ThrowUtils;
@@ -13,20 +16,37 @@ import com.cg.cgaicodemother.service.ai.AiGenerationService;
 import com.cg.cgaicodemother.service.ai.AppCodeStorage;
 import com.cg.cgaicodemother.service.ai.GenerateRateLimiter;
 import com.cg.cgaicodemother.service.ai.SseHelper;
+import com.cg.cgaicodemother.service.project.AppBuildService;
+import com.cg.cgaicodemother.service.project.AppBuildStorage;
+import com.cg.cgaicodemother.service.project.ProjectCodeStorage;
+import com.cg.cgaicodemother.service.project.ProjectGenerationService;
+import com.cg.cgaicodemother.utils.ToolCallJsonUtils;
 import com.cg.cgaicodemother.vo.ChatHistoryVO;
+import com.cg.cgaicodemother.vo.ToolCallVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
- * 应用对话生成门面（方案 15 第四、五章）：统一「对话生成 + 两阶段落库 + 记忆装配 + 保存」编排。
+ * 应用对话生成门面（方案 15 第四、五章；方案 18 3.8 分流）：统一「对话生成 + 两阶段落库 + 记忆装配 + 保存」编排。
  *
  * <p>两阶段占位落库：通过前置校验进入生成后，同事务写 user + assistant(GENERATING)；
  * 生成成功 / 失败都条件更新 assistant 占位并携带真实消息 id 推送 SSE；前置校验失败不落库。
  * 所有推送通过 safeXxx 捕获异常只记日志，保证「推送失败 / 浏览器断开」不影响消息状态收口与限流释放。
+ *
+ * <p>按 {@code codeGenType} 分流：
+ * <ul>
+ *     <li>原生（single / multi）：旧链路不变，SSE code 逐字推送；</li>
+ *     <li>工程项目（vue，方案 18）：构建中前置 40903（不落库不占限流）→ 工具调用生成（SSE text / tool）
+ *     → 保存到 app-code/vue_{appId} → 重置构建状态并清旧产物 → 记录轨迹 → 自动触发构建。</li>
+ * </ul>
  */
 @Slf4j
 @Service
@@ -41,19 +61,31 @@ public class AppChatFacade {
     private final GenerateRateLimiter rateLimiter;
     private final ChatMessageService chatMessageService;
     private final ChatMemoryService chatMemoryService;
+    private final ProjectCodeStorage projectCodeStorage;
+    private final ProjectGenerationService projectGenerationService;
+    private final AppBuildStorage appBuildStorage;
+    private final AppBuildService appBuildService;
 
     public AppChatFacade(AppMapper appMapper,
                          AiGenerationService aiGenerationService,
                          AppCodeStorage appCodeStorage,
                          GenerateRateLimiter rateLimiter,
                          ChatMessageService chatMessageService,
-                         ChatMemoryService chatMemoryService) {
+                         ChatMemoryService chatMemoryService,
+                         ProjectCodeStorage projectCodeStorage,
+                         ProjectGenerationService projectGenerationService,
+                         AppBuildStorage appBuildStorage,
+                         AppBuildService appBuildService) {
         this.appMapper = appMapper;
         this.aiGenerationService = aiGenerationService;
         this.appCodeStorage = appCodeStorage;
         this.rateLimiter = rateLimiter;
         this.chatMessageService = chatMessageService;
         this.chatMemoryService = chatMemoryService;
+        this.projectCodeStorage = projectCodeStorage;
+        this.projectGenerationService = projectGenerationService;
+        this.appBuildStorage = appBuildStorage;
+        this.appBuildService = appBuildService;
     }
 
     /**
@@ -65,10 +97,21 @@ public class AppChatFacade {
      */
     public void chatToGenCode(Long userId, ChatToGenCodeDTO dto, SseEmitter emitter) {
         boolean acquired = false;
+        boolean project = false;
         ChatMessageService.TurnMessages turn = null;
+        // 工程项目工具调用轨迹（原生应用保持为空，不写入 toolCalls）
+        List<ToolCallVO> trace = new ArrayList<>();
         try {
             App app = getOwnedApp(userId, dto.getAppId());
             AppGenerationTypeEnum type = AppGenerationTypeEnum.fromCode(app.getCodeGenType());
+            project = type.isProject();
+
+            // 工程项目：构建中禁止再生成（前置失败不落库、不占限流；方案 18 3.8 / 4.4）
+            if (project && BuildStatusEnum.BUILDING.matches(app.getBuildStatus())) {
+                safeSendError(emitter, ErrorCode.BUILD_IN_PROGRESS.getCode(),
+                        ErrorCode.BUILD_IN_PROGRESS.getMessage(), null, null);
+                return;
+            }
 
             // 限流失败不落库（42900）；Redis 异常由 tryAcquire 抛 50300，同样不落库
             if (!rateLimiter.tryAcquire(userId)) {
@@ -77,7 +120,7 @@ public class AppChatFacade {
             }
             acquired = true;
 
-            boolean first = isFirstGeneration(app);
+            boolean first = project ? isFirstProjectGeneration(app) : isFirstGeneration(app);
             String requirement = resolveRequirement(first, dto, app);
             // 记忆装配在 startTurn 之前：当前轮尚未成功，不会进入记忆
             String memory = first ? null
@@ -86,45 +129,20 @@ public class AppChatFacade {
 
             // 进入生成：受理即落库（user + assistant GENERATING 占位）
             turn = chatMessageService.startTurn(app.getId(), requirement);
-            SseHelper.sendStatus(emitter, "GENERATING",
-                    first ? "AI 正在生成代码..." : "AI 正在优化代码...");
 
-            GeneratedCode code;
-            if (first) {
-                code = aiGenerationService.generate(requirement, type, emitter);
+            if (project) {
+                handleProjectGeneration(app, type, first, requirement, memory, turn, trace, emitter);
             } else {
-                String currentCode = appCodeStorage.readCodeJson(type.getCode(), app.getId());
-                code = aiGenerationService.modify(currentCode, requirement, memory, type, emitter);
+                handleNativeGeneration(app, type, first, requirement, memory, turn, emitter);
             }
-
-            SseHelper.sendStatus(emitter, "SAVING", "正在保存代码...");
-            if (first) {
-                appCodeStorage.save(type.getCode(), app.getId(), code);
-                app.setGenerated(1);
-            } else {
-                appCodeStorage.overwrite(type.getCode(), app.getId(), code);
-            }
-            app.setEditTime(LocalDateTime.now());
-            appMapper.updateById(app);
-
-            // 先落库收口，再推送 SSE result（推送异常不影响消息状态）
-            chatMessageService.finishTurnSuccess(turn.assistantMessageId(), code.summary());
-            String summary = code.summary() == null ? "" : code.summary();
-            safeSendResult(emitter, Map.of(
-                    "appId", app.getId(),
-                    "mode", type.getCode(),
-                    "summary", summary,
-                    "userMessageId", turn.userMessageId(),
-                    "assistantMessageId", turn.assistantMessageId()
-            ));
         } catch (BusinessException e) {
             // 已受理的失败：收口为 FAILED 并带消息 id 推 SSE；前置失败 turn 为 null，不落库
-            markFailedQuietly(turn, e.getMessage());
+            markFailedQuietly(turn, e.getMessage(), project ? ToolCallJsonUtils.toJson(trace) : null);
             safeSendError(emitter, e.getCode(), e.getMessage(), userMessageId(turn), assistantMessageId(turn));
         } catch (Exception e) {
             log.error("生成失败 appId={}", dto.getAppId(), e);
             // 未知异常不把内部文案落库 / 返回给前端，详细堆栈只进日志
-            markFailedQuietly(turn, GENERIC_FAIL_MESSAGE);
+            markFailedQuietly(turn, GENERIC_FAIL_MESSAGE, project ? ToolCallJsonUtils.toJson(trace) : null);
             safeSendError(emitter, ErrorCode.AI_CALL_ERROR.getCode(), GENERIC_FAIL_MESSAGE,
                     userMessageId(turn), assistantMessageId(turn));
         } finally {
@@ -138,6 +156,117 @@ public class AppChatFacade {
             safeComplete(emitter);
         }
     }
+
+    // ==================== 原生（single / multi）链路：逻辑保持不变 ====================
+
+    private void handleNativeGeneration(App app, AppGenerationTypeEnum type, boolean first,
+                                        String requirement, String memory,
+                                        ChatMessageService.TurnMessages turn, SseEmitter emitter) {
+        safeSendStatus(emitter, "GENERATING", first ? "AI 正在生成代码..." : "AI 正在优化代码...");
+
+        GeneratedCode code;
+        if (first) {
+            code = aiGenerationService.generate(requirement, type, emitter);
+        } else {
+            String currentCode = appCodeStorage.readCodeJson(type.getCode(), app.getId());
+            code = aiGenerationService.modify(currentCode, requirement, memory, type, emitter);
+        }
+
+        safeSendStatus(emitter, "SAVING", "正在保存代码...");
+        if (first) {
+            appCodeStorage.save(type.getCode(), app.getId(), code);
+            app.setGenerated(1);
+        } else {
+            appCodeStorage.overwrite(type.getCode(), app.getId(), code);
+        }
+        app.setEditTime(LocalDateTime.now());
+        appMapper.updateById(app);
+
+        // 先落库收口，再推送 SSE result（推送异常不影响消息状态）
+        chatMessageService.finishTurnSuccess(turn.assistantMessageId(), code.summary());
+        String summary = code.summary() == null ? "" : code.summary();
+        safeSendResult(emitter, Map.of(
+                "appId", app.getId(),
+                "mode", type.getCode(),
+                "summary", summary,
+                "userMessageId", turn.userMessageId(),
+                "assistantMessageId", turn.assistantMessageId()
+        ));
+    }
+
+    // ==================== 工程项目（vue）链路：方案 18 3.8 ====================
+
+    private void handleProjectGeneration(App app, AppGenerationTypeEnum type, boolean first,
+                                         String requirement, String memory,
+                                         ChatMessageService.TurnMessages turn,
+                                         List<ToolCallVO> trace, SseEmitter emitter) {
+        safeSendStatus(emitter, "GENERATING", first ? "AI 正在生成工程项目..." : "AI 正在优化工程项目...");
+
+        ProjectGenResult result = projectGenerationService.generate(
+                first, app.getId(), requirement, memory, emitter, trace);
+        Path workDir = result.workDir();
+
+        safeSendStatus(emitter, "SAVING", "正在保存工程代码...");
+        try {
+            if (first) {
+                projectCodeStorage.saveFromDir(app.getId(), workDir);
+            } else {
+                projectCodeStorage.overwriteFromDir(app.getId(), workDir);
+            }
+        } catch (Exception e) {
+            // 落盘失败回滚后清理残留临时目录（ProjectGenerationService 已成功返回，此处需自行清理）
+            projectCodeStorage.deleteTemp(workDir);
+            throw e;
+        }
+        // save/overwrite 内部完成目录移动；若目标已存在时内部转 overwrite，也已在其中移动
+        projectCodeStorage.deleteTemp(workDir);
+
+        // 保存新代码：generated=1、editTime、buildStatus=NOT_BUILT、清 buildTime/buildError（需显式 set null）
+        LocalDateTime now = LocalDateTime.now();
+        appMapper.update(null, new LambdaUpdateWrapper<App>()
+                .eq(App::getId, app.getId())
+                .set(App::getGenerated, 1)
+                .set(App::getEditTime, now)
+                .set(App::getBuildStatus, BuildStatusEnum.NOT_BUILT.getCode())
+                .set(App::getBuildTime, null)
+                .set(App::getBuildError, null));
+        app.setGenerated(1);
+        app.setEditTime(now);
+        app.setBuildStatus(BuildStatusEnum.NOT_BUILT.getCode());
+        app.setBuildTime(null);
+        app.setBuildError(null);
+
+        // 清旧构建产物与日志（BUILDING 时已禁止生成，此处安全）
+        appBuildStorage.clearDistAndLog(app.getId());
+
+        // 先落库收口（带工具调用轨迹），再触发自动构建与推送 SSE result
+        String summary = result.summary() == null ? "" : result.summary();
+        chatMessageService.finishTurnSuccess(turn.assistantMessageId(), summary, ToolCallJsonUtils.toJson(trace));
+
+        safeSendStatus(emitter, "BUILDING", "已保存工程代码，正在构建项目...");
+        appBuildService.triggerAuto(app.getId());
+        String buildStatus = BuildStatusEnum.BUILDING.getCode();
+        try {
+            App latest = appMapper.selectById(app.getId());
+            if (latest != null && StrUtil.isNotBlank(latest.getBuildStatus())) {
+                buildStatus = latest.getBuildStatus();
+            }
+        } catch (Exception e) {
+            log.warn("查询构建状态失败 appId={}: {}", app.getId(), e.getMessage());
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("appId", app.getId());
+        payload.put("codeGenType", type.getCode());
+        payload.put("summary", summary);
+        payload.put("fileCount", result.fileCount());
+        payload.put("userMessageId", turn.userMessageId());
+        payload.put("assistantMessageId", turn.assistantMessageId());
+        payload.put("buildStatus", buildStatus);
+        safeSendResult(emitter, payload);
+    }
+
+    // ==================== 历史查询 ====================
 
     /**
      * 对话历史游标分页（创建者或管理员可读，管理员只读）。
@@ -162,13 +291,22 @@ public class AppChatFacade {
         return requirement;
     }
 
-    /** 首次判断：generated==0 或目录无 index.html（兜底） */
+    /** 原生首次判断：generated==0 或目录无 index.html（兜底） */
     private boolean isFirstGeneration(App app) {
         Integer generated = app.getGenerated();
         if (generated == null || generated == 0) {
             return true;
         }
         return !appCodeStorage.hasCode(app.getCodeGenType(), app.getId());
+    }
+
+    /** 工程项目首次判断：generated==0 或 app-code/vue_{appId}/index.html 不存在（兜底） */
+    private boolean isFirstProjectGeneration(App app) {
+        Integer generated = app.getGenerated();
+        if (generated == null || generated == 0) {
+            return true;
+        }
+        return !projectCodeStorage.hasCode(app.getId());
     }
 
     /** 生成归属校验：查不到 / 已删除 → 40400；非本人 → 40300（管理员不能以管理员身份代生成） */
@@ -194,12 +332,12 @@ public class AppChatFacade {
     }
 
     /** 失败收口（静默）：仅当本轮已落库（turn != null）时条件更新为 FAILED，异常不影响 SSE 返回 */
-    private void markFailedQuietly(ChatMessageService.TurnMessages turn, String errorText) {
+    private void markFailedQuietly(ChatMessageService.TurnMessages turn, String errorText, String toolCallsJson) {
         if (turn == null) {
             return;
         }
         try {
-            chatMessageService.finishTurnFailed(turn.assistantMessageId(), errorText);
+            chatMessageService.finishTurnFailed(turn.assistantMessageId(), errorText, toolCallsJson);
         } catch (Exception e) {
             log.warn("对话失败状态收口异常 assistantMessageId={}: {}", turn.assistantMessageId(), e.getMessage());
         }
@@ -211,6 +349,15 @@ public class AppChatFacade {
 
     private static Long assistantMessageId(ChatMessageService.TurnMessages turn) {
         return turn == null ? null : turn.assistantMessageId();
+    }
+
+    /** 安全推送 status：捕获推送异常只记日志（浏览器断开不影响生成落库与限流释放） */
+    private void safeSendStatus(SseEmitter emitter, String stage, String message) {
+        try {
+            SseHelper.sendStatus(emitter, stage, message);
+        } catch (Exception e) {
+            log.debug("SSE status 事件推送失败 stage={}: {}", stage, e.getMessage());
+        }
     }
 
     /** 安全推送 error：捕获推送异常只记日志 */

@@ -23,6 +23,8 @@ import com.cg.cgaicodemother.mapper.AppMapper;
 import com.cg.cgaicodemother.mapper.UserMapper;
 import com.cg.cgaicodemother.service.ai.AppCodeStorage;
 import com.cg.cgaicodemother.service.ai.AppDeployStorage;
+import com.cg.cgaicodemother.service.project.AppBuildStorage;
+import com.cg.cgaicodemother.service.project.ProjectCodeStorage;
 import com.cg.cgaicodemother.vo.AppFileVO;
 import com.cg.cgaicodemother.vo.AppInfoVO;
 import com.cg.cgaicodemother.vo.MyAppStatsVO;
@@ -84,6 +86,8 @@ public class AppManageService {
     private final AppCodeStorage appCodeStorage;
     private final ChatMessageService chatMessageService;
     private final AppDeployStorage appDeployStorage;
+    private final ProjectCodeStorage projectCodeStorage;
+    private final AppBuildStorage appBuildStorage;
     private final String deployPublicBaseUrl;
     private final String uploadDir;
 
@@ -92,6 +96,8 @@ public class AppManageService {
                             AppCodeStorage appCodeStorage,
                             ChatMessageService chatMessageService,
                             AppDeployStorage appDeployStorage,
+                            ProjectCodeStorage projectCodeStorage,
+                            AppBuildStorage appBuildStorage,
                             @Value("${deploy.public-base-url:http://localhost:8090}") String deployPublicBaseUrl,
                             @Value("${app.upload.dir:./uploads}") String uploadDir) {
         this.appMapper = appMapper;
@@ -99,6 +105,8 @@ public class AppManageService {
         this.appCodeStorage = appCodeStorage;
         this.chatMessageService = chatMessageService;
         this.appDeployStorage = appDeployStorage;
+        this.projectCodeStorage = projectCodeStorage;
+        this.appBuildStorage = appBuildStorage;
         this.deployPublicBaseUrl = deployPublicBaseUrl;
         this.uploadDir = uploadDir;
     }
@@ -115,7 +123,7 @@ public class AppManageService {
 
         String codeGenType = StrUtil.isBlank(dto.getCodeGenType()) ? DEFAULT_CODE_GEN_TYPE : dto.getCodeGenType();
         ThrowUtils.throwIf(AppGenerationTypeEnum.of(codeGenType) == null,
-                ErrorCode.PARAMS_ERROR, "代码生成类型只能是 single 或 multi");
+                ErrorCode.PARAMS_ERROR, "代码生成类型只能是 single、multi 或 vue");
 
         String appName = StrUtil.isBlank(dto.getAppName()) ? DEFAULT_APP_NAME : dto.getAppName();
 
@@ -218,17 +226,24 @@ public class AppManageService {
         return toInfoVO(getOwnedApp(userId, appId));
     }
 
-    /** 预览：内联 HTML（归属校验后读取，受控接口） */
+    /** 预览：内联 HTML（归属校验后读取，受控接口）；工程项目走构建产物预览，不提供内联 HTML */
     public PreviewVO preview(Long appId) {
         Long userId = requireLoginUserId();
         App app = getOwnedApp(userId, appId);
+        ThrowUtils.throwIf(AppGenerationTypeEnum.VUE.getCode().equals(app.getCodeGenType()),
+                ErrorCode.PARAMS_ERROR, "工程项目请使用构建产物预览接口");
         return new PreviewVO(appCodeStorage.buildInlineHtml(app.getCodeGenType(), appId));
     }
 
-    /** 源码：原始文件列表（归属校验后读取，受控接口） */
+    /** 源码：原始文件列表（归属校验后读取，受控接口）；工程项目返回递归全部工程源码 */
     public List<AppFileVO> source(Long appId) {
         Long userId = requireLoginUserId();
         App app = getOwnedApp(userId, appId);
+        if (AppGenerationTypeEnum.VUE.getCode().equals(app.getCodeGenType())) {
+            return projectCodeStorage.readAllFiles(appId).stream()
+                    .map(f -> new AppFileVO(f.path(), f.content()))
+                    .toList();
+        }
         return appCodeStorage.readFiles(app.getCodeGenType(), appId).stream()
                 .map(f -> new AppFileVO(f.path(), f.content()))
                 .toList();
@@ -455,12 +470,26 @@ public class AppManageService {
         return app.getDeleted() != null && app.getDeleted() == 1;
     }
 
-    /** 删除应用后的联动清理：代码目录 + 对话记录 + 部署目录；失败静默，不影响逻辑删除成功 */
+    /** 删除应用后的联动清理：代码目录 + 构建目录 + 对话记录 + 部署目录；失败静默，不影响逻辑删除成功 */
     private void cleanupAfterDelete(App app) {
         try {
             appCodeStorage.delete(app.getCodeGenType(), app.getId());
         } catch (Exception e) {
             log.warn("清理应用代码目录失败 appId={}: {}", app.getId(), e.getMessage());
+        }
+        try {
+            // 工程项目构建目录（dist + 构建日志）；对原生应用为 no-op
+            appBuildStorage.delete(app.getId());
+        } catch (Exception e) {
+            log.warn("清理应用构建目录失败 appId={}: {}", app.getId(), e.getMessage());
+        }
+        try {
+            // 工程项目源码目录（app-code/vue_{appId}）；对原生应用为 no-op
+            if (AppGenerationTypeEnum.VUE.getCode().equals(app.getCodeGenType())) {
+                projectCodeStorage.delete(app.getId());
+            }
+        } catch (Exception e) {
+            log.warn("清理工程源码目录失败 appId={}: {}", app.getId(), e.getMessage());
         }
         try {
             chatMessageService.deleteByApp(app.getId());

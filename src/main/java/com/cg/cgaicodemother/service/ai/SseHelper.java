@@ -6,9 +6,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 
 /**
- * SSE 事件推送工具（方案 05 第 4.3 节协议；方案 15 增补 result / error 消息 id）。
+ * SSE 事件推送工具（方案 05 第 4.3 节协议；方案 15 增补 result / error 消息 id；方案 18 增补 text / tool）。
  *
- * <p>事件类型：status / code / result / error。
+ * <p>事件类型：status / code / text / tool / result / error。
  */
 public final class SseHelper {
 
@@ -21,6 +21,16 @@ public final class SseHelper {
 
     public static void sendCode(SseEmitter emitter, String path, String text) {
         send(emitter, "code", new CodeData(path, text));
+    }
+
+    /** 模型自然语言增量（工程项目：开头计划 / 结尾提示，方案 18 3.5） */
+    public static void sendText(SseEmitter emitter, String text) {
+        send(emitter, "text", new TextData(text));
+    }
+
+    /** 工具调用事件（工程项目：start / end 基本信息，方案 18 3.5） */
+    public static void sendTool(SseEmitter emitter, ToolData data) {
+        send(emitter, "tool", data);
     }
 
     public static void sendResult(SseEmitter emitter, Object result) {
@@ -72,6 +82,56 @@ public final class SseHelper {
         public CodeData(String path, String text) {
             this.path = path;
             this.text = text;
+        }
+    }
+
+    @Data
+    public static class TextData {
+        /** 模型自然语言增量文本 */
+        private String text;
+
+        public TextData() {
+        }
+
+        public TextData(String text) {
+            this.text = text;
+        }
+    }
+
+    @Data
+    public static class ToolData {
+        /** start：调用开始；end：调用结束 */
+        private String phase;
+        /** 工具名：list_files / read_file / write_file / delete_file */
+        private String tool;
+        /** 目标文件相对路径（无路径工具为 null） */
+        private String path;
+        /** 结束状态：success / failed（start 阶段为 null） */
+        private String status;
+        /** 结果摘要（end 阶段，≤120 字符） */
+        private String summary;
+
+        public ToolData() {
+        }
+
+        /** 开始事件 */
+        public static ToolData start(String tool, String path) {
+            ToolData data = new ToolData();
+            data.setPhase("start");
+            data.setTool(tool);
+            data.setPath(path);
+            return data;
+        }
+
+        /** 结束事件 */
+        public static ToolData end(String tool, String path, String status, String summary) {
+            ToolData data = new ToolData();
+            data.setPhase("end");
+            data.setTool(tool);
+            data.setPath(path);
+            data.setStatus(status);
+            data.setSummary(summary);
+            return data;
         }
     }
 

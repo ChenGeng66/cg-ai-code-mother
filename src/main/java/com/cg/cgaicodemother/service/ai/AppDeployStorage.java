@@ -5,6 +5,8 @@ import com.cg.cgaicodemother.entity.App;
 import com.cg.cgaicodemother.enums.AppGenerationTypeEnum;
 import com.cg.cgaicodemother.exception.BusinessException;
 import com.cg.cgaicodemother.exception.ErrorCode;
+import com.cg.cgaicodemother.service.project.AppBuildStorage;
+import com.cg.cgaicodemother.service.project.BuildAgentClient;
 import com.cg.cgaicodemother.utils.AppCodeFileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,13 +47,16 @@ public class AppDeployStorage {
     private final Path deployRoot;
     private final Path tempRoot;
     private final AppCodeStorage appCodeStorage;
+    private final AppBuildStorage appBuildStorage;
 
     public AppDeployStorage(@Value("${app.upload.dir:./uploads}") String uploadDir,
-                            AppCodeStorage appCodeStorage) {
+                            AppCodeStorage appCodeStorage,
+                            AppBuildStorage appBuildStorage) {
         Path uploadRoot = Paths.get(uploadDir).toAbsolutePath().normalize();
         this.deployRoot = uploadRoot.resolve("deploy");
         this.tempRoot = uploadRoot.resolve("tmp");
         this.appCodeStorage = appCodeStorage;
+        this.appBuildStorage = appBuildStorage;
         try {
             Files.createDirectories(this.deployRoot);
             Files.createDirectories(this.tempRoot);
@@ -61,7 +66,10 @@ public class AppDeployStorage {
     }
 
     /**
-     * 部署（或重新部署）：把当前生成的代码复制到 {@code deploy/{deployKey}/}。
+     * 部署（或重新部署）：把当前代码复制到 {@code deploy/{deployKey}/}。
+     *
+     * <p>原生应用源为 {@code app-code/{codeGenType}_{appId}/} 白名单文本文件；
+     * 工程项目（vue）源为构建产物 {@code build/{appId}/dist/}（字节文件，方案 18 6.2）。
      *
      * <p>先写临时目录 → 旧部署目录移备份 → 新目录原子改名 → 删备份；失败回滚，原线上目录保持不变。
      */
@@ -72,21 +80,25 @@ public class AppDeployStorage {
         if (type == null) {
             throw new BusinessException(ErrorCode.DEPLOY_ERROR, "非法代码生成类型: " + app.getCodeGenType());
         }
-        // 复用源码读取（内部已按模式白名单过滤 + 防穿越）
-        List<AppCodeStorage.AppFile> files = appCodeStorage.readFiles(type.getCode(), app.getId());
-        boolean hasIndex = files.stream().anyMatch(f -> "index.html".equals(f.path()));
-        if (!hasIndex) {
-            throw new BusinessException(ErrorCode.DEPLOY_NOT_READY, "应用代码不存在，不能部署");
-        }
 
         Path tmpDir = null;
         Path bakDir = null;
         boolean movedOld = false;
         try {
             tmpDir = AppCodeFileUtils.createTempDir(tempRoot, type);
-            for (AppCodeStorage.AppFile file : files) {
-                Path target = AppCodeFileUtils.safeResolve(tmpDir, file.path(), type.getFilePathSet());
-                Files.writeString(target, file.content(), StandardCharsets.UTF_8);
+            if (type.isProject()) {
+                writeProjectDist(tmpDir, app);
+            } else {
+                // 原生：复用源码读取（内部已按模式白名单过滤 + 防穿越）
+                List<AppCodeStorage.AppFile> files = appCodeStorage.readFiles(type.getCode(), app.getId());
+                boolean hasIndex = files.stream().anyMatch(f -> "index.html".equals(f.path()));
+                if (!hasIndex) {
+                    throw new BusinessException(ErrorCode.DEPLOY_NOT_READY, "应用代码不存在，不能部署");
+                }
+                for (AppCodeStorage.AppFile file : files) {
+                    Path target = AppCodeFileUtils.safeResolve(tmpDir, file.path(), type.getFilePathSet());
+                    Files.writeString(target, file.content(), StandardCharsets.UTF_8);
+                }
             }
             if (Files.exists(finalDir)) {
                 bakDir = tempRoot.resolve("deploy-bak_" + deployKey + "_" + IdUtil.getSnowflakeNextIdStr());
@@ -95,6 +107,7 @@ public class AppDeployStorage {
             }
             Files.createDirectories(deployRoot);
             AppCodeFileUtils.moveDir(tmpDir, finalDir);
+            tmpDir = null;
             if (movedOld && bakDir != null) {
                 AppCodeFileUtils.deleteRecursively(bakDir);
             }
@@ -104,6 +117,25 @@ public class AppDeployStorage {
         } catch (IOException e) {
             rollback(tmpDir, finalDir, bakDir, movedOld);
             throw new BusinessException(ErrorCode.DEPLOY_ERROR, "部署文件复制失败: " + e.getMessage());
+        }
+    }
+
+    /** 工程项目：把 build/{appId}/dist 的字节产物写入部署临时目录（保留二进制/字体/图片） */
+    private void writeProjectDist(Path tmpDir, App app) throws IOException {
+        List<BuildAgentClient.DistFile> distFiles = appBuildStorage.readDistFiles(app.getId());
+        boolean hasIndex = distFiles.stream().anyMatch(f -> "index.html".equals(f.path()));
+        if (!hasIndex) {
+            throw new BusinessException(ErrorCode.DEPLOY_NOT_READY, "构建产物不存在，不能部署");
+        }
+        for (BuildAgentClient.DistFile file : distFiles) {
+            Path target = tmpDir.resolve(file.path()).normalize();
+            if (!target.startsWith(tmpDir)) {
+                throw new BusinessException(ErrorCode.DEPLOY_ERROR, "部署产物路径非法: " + file.path());
+            }
+            if (target.getParent() != null) {
+                Files.createDirectories(target.getParent());
+            }
+            Files.write(target, file.content());
         }
     }
 

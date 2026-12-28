@@ -1,4 +1,4 @@
-import type { DeployStatus, GenerateMode, PlatformApp } from '@/types/app'
+import type { BuildStatus, DeployStatus, GenerateMode, PlatformApp } from '@/types/app'
 
 export function useAppDisplay() {
   function formatTime(value?: string | null) {
@@ -49,7 +49,36 @@ export function useAppDisplay() {
   }
 
   function modeText(mode?: GenerateMode | null) {
+    if (mode === 'vue') return '工程项目'
     return mode === 'multi' ? '多文件' : '单文件'
+  }
+
+  /** 类型徽标 class 后缀：single / multi / vue */
+  function modeClass(mode?: GenerateMode | null) {
+    if (mode === 'vue') return 'vue'
+    return mode === 'multi' ? 'multi' : 'single'
+  }
+
+  /** 构建状态文案（仅工程项目有效，其余类型按未构建展示） */
+  function buildText(status?: BuildStatus | null) {
+    const map: Record<BuildStatus, string> = {
+      NOT_BUILT: '未构建',
+      BUILDING: '构建中',
+      SUCCESS: '构建成功',
+      FAILED: '构建失败',
+    }
+    return status ? map[status] : '未构建'
+  }
+
+  /** 构建状态对应的 status-tag class 后缀：notyet / deploying / deployed / failed */
+  function buildClass(status?: BuildStatus | null) {
+    const map: Record<BuildStatus, string> = {
+      NOT_BUILT: 'notyet',
+      BUILDING: 'deploying',
+      SUCCESS: 'deployed',
+      FAILED: 'failed',
+    }
+    return status ? map[status] : 'notyet'
   }
 
   function deployText(status?: DeployStatus | null) {
@@ -110,6 +139,9 @@ export function useAppDisplay() {
     formatRelativeTime,
     timeAgo,
     modeText,
+    modeClass,
+    buildText,
+    buildClass,
     deployText,
     deployClass,
     deployColor,

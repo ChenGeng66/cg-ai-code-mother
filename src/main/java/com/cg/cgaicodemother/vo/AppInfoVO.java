@@ -1,6 +1,7 @@
 package com.cg.cgaicodemother.vo;
 
 import com.cg.cgaicodemother.entity.App;
+import com.cg.cgaicodemother.enums.BuildStatusEnum;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -23,6 +24,12 @@ public class AppInfoVO implements Serializable {
     private LocalDateTime deployedTime;
     /** 部署状态：NOT_DEPLOYED / DEPLOYING / DEPLOYED / FAILED */
     private String deployStatus;
+    /** 工程项目构建状态：NOT_BUILT / BUILDING / SUCCESS / FAILED（原生应用默认 NOT_BUILT） */
+    private String buildStatus;
+    /** 最近一次构建结束时间 */
+    private LocalDateTime buildTime;
+    /** 构建失败原因摘要（仅 FAILED 时有值） */
+    private String buildError;
     /** 部署访问链接（仅 DEPLOYED 时由 deploy.public-base-url + deployKey 运行时拼出，不入库） */
     private String deployUrl;
     private Integer priority;
@@ -51,6 +58,10 @@ public class AppInfoVO implements Serializable {
         vo.setDeployKey(app.getDeployKey());
         vo.setDeployedTime(app.getDeployedTime());
         vo.setDeployStatus(app.getDeployStatus());
+        vo.setBuildStatus(app.getBuildStatus() == null || app.getBuildStatus().isBlank()
+                ? BuildStatusEnum.NOT_BUILT.getCode() : app.getBuildStatus());
+        vo.setBuildTime(app.getBuildTime());
+        vo.setBuildError(app.getBuildError());
         vo.setPriority(app.getPriority());
         vo.setUserId(app.getUserId());
         vo.setEditTime(app.getEditTime());

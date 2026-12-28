@@ -31,6 +31,9 @@ public class ChatMessage implements Serializable {
     /** 消息内容（user 存原文；assistant 成功存摘要、失败存可读错误文案） */
     private String content;
 
+    /** 工具调用轨迹 JSON（仅工程项目生成使用；user 消息为空，原生应用为空） */
+    private String toolCalls;
+
     /** 消息状态：user 固定 SUCCESS；assistant：GENERATING / SUCCESS / FAILED（枚举 ChatMessageStatusEnum） */
     private String status;
 

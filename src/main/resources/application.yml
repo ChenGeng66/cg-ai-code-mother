@@ -58,6 +58,32 @@ ai:
   # 单次生成超时（秒）。max_tokens 提高后输出可能更长，相应放宽；SSE 连接超时按重试次数自动计算
   timeout-seconds: 300
   retry: 2
+  # 工程项目（工具调用 Agent，方案 18 3.3 / 4.6）
+  project:
+    max-tokens: ${AI_PROJECT_MAX_TOKENS:16384}           # 单次模型响应输出上限
+    call-timeout-seconds: ${AI_PROJECT_CALL_TIMEOUT:120} # 单次模型 HTTP 调用超时（秒）
+    total-timeout-seconds: ${AI_PROJECT_TOTAL_TIMEOUT:300} # 单轮生成总超时（秒）
+    max-steps: ${AI_PROJECT_MAX_STEPS:50}                # 工具调用轮次/步数上限
+    retry: ${AI_PROJECT_RETRY:1}                         # 结构校验修复重试次数
+    max-files: ${AI_PROJECT_MAX_FILES:30}                # 工程文件数上限
+    max-file-bytes: ${AI_PROJECT_MAX_FILE_BYTES:204800}  # 单文件字节上限（200KB）
+    max-total-bytes: ${AI_PROJECT_MAX_TOTAL_BYTES:1572864} # 工程源码总字节上限（1.5MB）
+
+# 工程项目构建（调用独立 builder 容器，NDJSON 流式，方案 18 第四章）
+build:
+  builder-url: ${BUILD_BUILDER_URL:http://localhost:3002}
+  timeout-seconds: ${BUILD_TIMEOUT_SECONDS:150}          # 略大于 builder 内部 120s
+  max-log-bytes: ${BUILD_MAX_LOG_BYTES:2097152}          # 构建日志文件上限（2MB）
+  max-artifact-files: ${BUILD_MAX_ARTIFACT_FILES:200}    # 产物文件数上限
+  max-artifact-bytes: ${BUILD_MAX_ARTIFACT_BYTES:31457280} # 产物总字节上限（30MB）
+
+# 工程项目构建产物预览（后端内置独立端口静态服务，HMAC 短时 token，方案 18 5.2）
+preview:
+  enabled: ${PREVIEW_ENABLED:true}
+  port: ${PREVIEW_PORT:8125}
+  public-base-url: ${PREVIEW_PUBLIC_BASE_URL:http://localhost:8125}
+  secret: ${PREVIEW_SECRET:cg-preview-dev-secret-change-me}
+  token-ttl-minutes: ${PREVIEW_TOKEN_TTL_MINUTES:120}
 
 # MyBatis-Plus：数据库列名为驼峰（userAccount 等），关闭下划线转驼峰
 mybatis-plus:

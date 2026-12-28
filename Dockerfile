@@ -17,5 +17,5 @@ WORKDIR /app
 
 COPY --from=build /build/target/cg-ai-code-mother-0.0.1-SNAPSHOT.jar app.jar
 
-EXPOSE 8123
+EXPOSE 8123 8125
 ENTRYPOINT ["java", "-jar", "app.jar"]
