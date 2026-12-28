@@ -15,6 +15,7 @@ import {
   chatToGenCodeApi,
   deletePlatformAppApi,
   deployAppApi,
+  downloadPlatformAppApi,
   getDeployStatusApi,
   getMessagesApi,
   getPlatformAppApi,
@@ -57,10 +58,35 @@ const generating = ref(false)
 const stageText = ref('')
 const errorText = ref('')
 const genFailed = ref(false)
-/** 本轮流式工具调用时间线 */
+/** 本轮流式工具轨迹（仅用于归并「本次改动」文件清单与本地落库） */
 const liveToolCalls = ref<ToolCallRecord[]>([])
-/** 历史消息工具轨迹折叠状态（msg.id → 是否展开） */
-const expandedTools = ref<Record<number, boolean>>({})
+
+/* ---- 生成中气泡内容块：文字段落 + 写入/修改文件的代码块（按发生顺序） ---- */
+interface LiveTextBlock {
+  type: 'text'
+  key: string
+  text: string
+}
+
+interface LiveCodeBlock {
+  type: 'code'
+  key: string
+  tool: string
+  path: string
+  status: 'running' | 'success'
+  action: FileChangeAction | null
+  content: string
+  html: string
+}
+
+type LiveBlock = LiveTextBlock | LiveCodeBlock
+
+const liveBlocks = ref<LiveBlock[]>([])
+let liveBlockSeq = 0
+/** 本轮流式写入/修改后的文件内容快照（path → content） */
+const liveFileContents = ref<Record<string, string>>({})
+/** 消息 id → 该轮改动文件的内容快照（用于「本次改动」卡片展开代码；刷新后回退到当前源码） */
+const messageFileContents = ref<Record<number, Record<string, string>>>({})
 const chatAutoFollow = ref(true)
 const composerShake = ref(false)
 let shakeTimer: ReturnType<typeof setTimeout> | undefined
@@ -164,6 +190,11 @@ const activeFile = ref('')
 const activeFileContent = computed(
   () => sourceFiles.value.find((file) => file.path === activeFile.value)?.content || '',
 )
+const sourceFileMap = computed<Record<string, string>>(() => {
+  const map: Record<string, string> = {}
+  for (const file of sourceFiles.value) map[file.path] = file.content
+  return map
+})
 const highlightedCode = computed(() =>
   highlightCode(activeFileContent.value, codeKind(activeFile.value)),
 )
@@ -273,20 +304,152 @@ function isStreamingAssistant(msg: ChatMessage) {
   return msg.role === 'assistant' && msg.id < 0
 }
 
+/* ==================== 文件改动清单（只展示文件增删改，不暴露工具调用细节） ==================== */
+type FileChangeAction = 'create' | 'modify' | 'delete'
+
+interface FileChangeItem {
+  path: string
+  action: FileChangeAction
+  running: boolean
+}
+
+const FILE_ACTION_TEXT: Record<FileChangeAction, string> = {
+  create: '新增',
+  modify: '修改',
+  delete: '删除',
+}
+
+/** 历史消息改动卡的展开状态（未记录时：最新一条默认展开） */
+const expandedChanges = ref<Record<number, boolean>>({})
+const latestAssistantId = computed(() => {
+  for (let i = messages.value.length - 1; i >= 0; i -= 1) {
+    const msg = messages.value[i]
+    if (msg && msg.role === 'assistant') return msg.id
+  }
+  return null
+})
+
 function callsOf(msg: ChatMessage): ToolCallRecord[] {
-  if (isStreamingAssistant(msg)) return liveToolCalls.value
-  return msg.toolCalls || []
+  return isStreamingAssistant(msg) ? liveToolCalls.value : msg.toolCalls || []
 }
 
-function toggleTools(msg: ChatMessage) {
-  expandedTools.value = { ...expandedTools.value, [msg.id]: !expandedTools.value[msg.id] }
+function resolveChangeAction(call: ToolCallRecord): FileChangeAction | null {
+  if (call.action === 'create' || call.action === 'modify' || call.action === 'delete') {
+    return call.action
+  }
+  // 兼容旧轨迹（无 action）：write_file 视为新增、edit_file 视为修改、delete_file 视为删除
+  if (call.tool === 'write_file') return 'create'
+  if (call.tool === 'edit_file') return 'modify'
+  if (call.tool === 'delete_file') return 'delete'
+  return null
 }
 
-function toolStatusText(status?: string | null) {
-  if (status === 'running') return '进行中'
-  if (status === 'success') return '成功'
-  if (status === 'failed') return '失败'
-  return status || ''
+/** 从工具轨迹归并出「新增 / 修改 / 删除」的文件清单（只读类工具与失败操作不计入） */
+function fileChangesOf(msg: ChatMessage): FileChangeItem[] {
+  const items = new Map<string, FileChangeItem>()
+  for (const call of callsOf(msg)) {
+    const path = call.path || ''
+    if (!path || call.status === 'failed') continue
+    if (call.tool === 'list_files') continue
+    const action = resolveChangeAction(call)
+    if (!action) continue
+    const prev = items.get(path)
+    if (!prev) {
+      items.set(path, { path, action, running: call.status === 'running' })
+      continue
+    }
+    // 同一文件多次操作合并：删除后再写入视为新增；新建后再修改仍为新增
+    if (action === 'delete') prev.action = 'delete'
+    else if (prev.action === 'delete') prev.action = 'create'
+    else if (prev.action === 'modify' && action === 'create') prev.action = 'create'
+    prev.running = call.status === 'running'
+  }
+  return [...items.values()]
+}
+
+function fileChangeCounts(msg: ChatMessage) {
+  const changes = fileChangesOf(msg)
+  let created = 0
+  let modified = 0
+  let deleted = 0
+  for (const item of changes) {
+    if (item.action === 'create') created += 1
+    else if (item.action === 'modify') modified += 1
+    else deleted += 1
+  }
+  return { total: changes.length, created, modified, deleted }
+}
+
+function fileActionText(action: FileChangeAction) {
+  return FILE_ACTION_TEXT[action]
+}
+
+function isChangesOpen(msg: ChatMessage) {
+  const saved = expandedChanges.value[msg.id]
+  if (saved !== undefined) return saved
+  return msg.id === latestAssistantId.value
+}
+
+function toggleChanges(msg: ChatMessage) {
+  expandedChanges.value = { ...expandedChanges.value, [msg.id]: !isChangesOpen(msg) }
+}
+
+/* ---- 「本次改动」文件行展开查看代码 ---- */
+const expandedFiles = ref<Record<string, boolean>>({})
+
+function fileKey(msg: ChatMessage, path: string) {
+  return `${msg.id}::${path}`
+}
+
+/** 新增/修改且已结束的文件行可展开查看代码；删除的文件没有代码 */
+function canPreviewFile(msg: ChatMessage, item: FileChangeItem) {
+  return (
+    !isStreamingAssistant(msg) &&
+    msg.status !== 'FAILED' &&
+    item.action !== 'delete' &&
+    !item.running
+  )
+}
+
+function isFileOpen(msg: ChatMessage, path: string) {
+  return !!expandedFiles.value[fileKey(msg, path)]
+}
+
+function toggleFile(msg: ChatMessage, path: string) {
+  const key = fileKey(msg, path)
+  const next = !expandedFiles.value[key]
+  expandedFiles.value = { ...expandedFiles.value, [key]: next }
+  if (
+    next &&
+    messageFileContents.value[msg.id]?.[path] === undefined &&
+    sourceFileMap.value[path] === undefined
+  ) {
+    void loadSourceFiles()
+  }
+}
+
+function fileCodeOf(msgId: number, path: string) {
+  const snapshot = messageFileContents.value[msgId]
+  if (snapshot && snapshot[path] !== undefined) return snapshot[path]
+  return sourceFileMap.value[path] ?? ''
+}
+
+/** 已展开文件的高亮代码缓存（避免流式刷新时重复高亮） */
+const expandedFileCode = computed<Record<string, { content: string; html: string }>>(() => {
+  const out: Record<string, { content: string; html: string }> = {}
+  for (const key of Object.keys(expandedFiles.value)) {
+    if (!expandedFiles.value[key]) continue
+    const sep = key.indexOf('::')
+    const msgId = Number(key.slice(0, sep))
+    const path = key.slice(sep + 2)
+    const content = fileCodeOf(msgId, path)
+    out[key] = { content, html: content ? highlightCode(content, codeKind(path)) : '' }
+  }
+  return out
+})
+
+function expandedFileOf(msg: ChatMessage, path: string) {
+  return expandedFileCode.value[fileKey(msg, path)] ?? { content: '', html: '' }
 }
 
 function triggerComposerShake() {
@@ -339,6 +502,7 @@ function flushTextBuffer() {
       createTime: new Date().toISOString(),
     })
   }
+  appendLiveText(delta)
   scrollMessages()
 }
 
@@ -364,14 +528,71 @@ function flushTextBufferSync() {
 }
 
 /* ==================== 工具调用事件 ==================== */
+/** 生成中的文字块：紧接在最后一段文字后追加；代码块之后的新文字另起一段 */
+function appendLiveText(delta: string) {
+  const blocks = liveBlocks.value
+  const last = blocks[blocks.length - 1]
+  if (last && last.type === 'text') {
+    last.text += delta
+    return
+  }
+  liveBlockSeq += 1
+  blocks.push({ type: 'text', key: `live-${liveBlockSeq}`, text: delta })
+}
+
+function isFileWriteTool(tool: string) {
+  return tool === 'write_file' || tool === 'edit_file'
+}
+
+function pushLiveCodeStart(tool: string, path: string) {
+  liveBlockSeq += 1
+  liveBlocks.value.push({
+    type: 'code',
+    key: `live-${liveBlockSeq}`,
+    tool,
+    path,
+    status: 'running',
+    action: null,
+    content: '',
+    html: '',
+  })
+}
+
+function takeRunningCodeBlock(tool: string, path: string): LiveCodeBlock | null {
+  const blocks = liveBlocks.value
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const block = blocks[i]
+    if (
+      block &&
+      block.type === 'code' &&
+      block.status === 'running' &&
+      block.tool === tool &&
+      block.path === path
+    ) {
+      return block
+    }
+  }
+  return null
+}
+
+function removeLiveBlock(target: LiveBlock) {
+  liveBlocks.value = liveBlocks.value.filter((block) => block !== target)
+}
+
 function onToolEvent(tool: SseTool) {
+  // 先刷新文字缓冲，保证文字段落与代码块的出现顺序与生成过程一致
+  flushTextBufferSync()
   if (tool.phase === 'start') {
     liveToolCalls.value.push({
       tool: tool.tool,
       path: tool.path ?? null,
       status: 'running',
       summary: null,
+      action: null,
     })
+    if (isFileWriteTool(tool.tool) && tool.path) {
+      pushLiveCodeStart(tool.tool, tool.path)
+    }
     scrollMessages()
     return
   }
@@ -394,10 +615,32 @@ function onToolEvent(tool: SseTool) {
       path: tool.path ?? null,
       status: tool.status || 'success',
       summary: tool.summary ?? null,
+      action: tool.action ?? null,
     })
   } else {
     target.status = tool.status || 'success'
     target.summary = tool.summary ?? null
+    target.action = tool.action ?? null
+  }
+  // 写入/修改文件成功：把最新文件内容渲染为代码块（失败则移除占位，不展示错误代码）
+  if (isFileWriteTool(tool.tool) && tool.path) {
+    const running = takeRunningCodeBlock(tool.tool, tool.path)
+    if (tool.status === 'failed') {
+      if (running) removeLiveBlock(running)
+    } else if (typeof tool.content === 'string') {
+      let block = running
+      if (!block) {
+        pushLiveCodeStart(tool.tool, tool.path)
+        block = liveBlocks.value[liveBlocks.value.length - 1] as LiveCodeBlock
+      }
+      block.status = 'success'
+      block.action = (tool.action as FileChangeAction | null) ?? null
+      block.content = tool.content
+      block.html = highlightCode(tool.content, codeKind(tool.path))
+      liveFileContents.value = { ...liveFileContents.value, [tool.path]: tool.content }
+    } else if (running) {
+      removeLiveBlock(running)
+    }
   }
   scrollMessages()
 }
@@ -560,6 +803,8 @@ async function send(text = input.value.trim(), automatic = false) {
   genFailed.value = false
   stageText.value = 'AI 正在规划并生成工程项目…'
   liveToolCalls.value = []
+  liveBlocks.value = []
+  liveFileContents.value = {}
   cancelTextFlush()
   chatAutoFollow.value = true
   const tempUserId = -Date.now()
@@ -587,11 +832,22 @@ async function send(text = input.value.trim(), automatic = false) {
       settled = true
       flushTextBufferSync()
       stageText.value = '工程代码已保存'
+      // 保存本轮写入/修改过的文件内容快照，供结束后「本次改动」卡片展开查看代码
+      if (
+        typeof result.assistantMessageId === 'number' &&
+        Object.keys(liveFileContents.value).length
+      ) {
+        messageFileContents.value = {
+          ...messageFileContents.value,
+          [result.assistantMessageId]: { ...liveFileContents.value },
+        }
+      }
       const trace: ToolCallRecord[] = liveToolCalls.value.map((item) => ({
         tool: item.tool,
         path: item.path ?? null,
         status: item.status === 'running' ? 'success' : item.status,
         summary: item.summary ?? null,
+        action: item.action ?? null,
       }))
       if (typeof result.userMessageId === 'number' && typeof result.assistantMessageId === 'number') {
         replaceTempMessages(
@@ -601,7 +857,7 @@ async function send(text = input.value.trim(), automatic = false) {
           result.assistantMessageId,
           {
             status: 'SUCCESS',
-            content: result.summary || '工程项目已生成',
+            content: result.content || result.summary || '工程项目已生成',
             toolCalls: trace.length ? trace : null,
           },
         )
@@ -611,6 +867,8 @@ async function send(text = input.value.trim(), automatic = false) {
         )
       }
       liveToolCalls.value = []
+      liveBlocks.value = []
+      liveFileContents.value = {}
       try {
         app.value = await getPlatformAppApi(appId)
       } catch {
@@ -654,9 +912,13 @@ async function send(text = input.value.trim(), automatic = false) {
           { status: 'FAILED', content: error.message, toolCalls: trace.length ? trace : null },
         )
         liveToolCalls.value = []
+        liveBlocks.value = []
+        liveFileContents.value = {}
         message.error(errorText.value)
       } else {
         liveToolCalls.value = []
+        liveBlocks.value = []
+        liveFileContents.value = {}
         messages.value = messages.value.filter(
           (item) => item.id !== tempUserId && item.id !== tempAssistantId,
         )
@@ -679,6 +941,7 @@ const deployStatus = ref<DeployStatus>('NOT_DEPLOYED')
 const deployUrl = ref('')
 const deployedTime = ref('')
 const deploying = ref(false)
+const downloading = ref(false)
 const deployBtn = ref<HTMLButtonElement | null>(null)
 let pollTimer: number | null = null
 let pollCount = 0
@@ -786,6 +1049,19 @@ function startDeployPolling() {
       message.warning('部署还在路上，稍后刷新看看状态吧')
     }
   }, 1500)
+}
+
+/** 下载源码 ZIP：后端打包当前工程原始源码（过滤 node_modules/dist/build/隐藏文件），浏览器保存到本地 */
+async function handleDownload() {
+  if (downloading.value || !loaded.value) return
+  downloading.value = true
+  try {
+    await downloadPlatformAppApi(appId, `${app.value?.appName || `app-${appId}`}.zip`)
+  } catch {
+    // 下载层已统一提示错误
+  } finally {
+    downloading.value = false
+  }
 }
 
 async function handleDeploy() {
@@ -1005,23 +1281,6 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
         </div>
       </div>
       <div class="ws-actions">
-        <span class="status-tag big" :class="buildClass(buildStatus)" :title="buildError || '构建状态'">
-          <i></i>{{ buildText(buildStatus) }}
-        </span>
-        <span class="status-tag big" :class="deployClass(deployStatus)">
-          <i></i>{{ deployStatusText }}
-        </span>
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          :disabled="!canBuild"
-          :title="building ? '项目正在构建中' : '重新构建当前工程代码'"
-          @click="handleBuild"
-        >
-          <span v-if="building" class="mini-spinner"></span>
-          <AppIcon v-else name="refresh" />
-          <span>{{ building ? '构建中…' : '重新构建' }}</span>
-        </button>
         <button
           ref="deployBtn"
           type="button"
@@ -1045,6 +1304,17 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
           <AppIcon name="close" />
           <span>下线</span>
         </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :disabled="!loaded || downloading"
+          title="把当前工程源码打包成 ZIP 下载到本地，继续二次开发"
+          @click="handleDownload"
+        >
+          <span v-if="downloading" class="mini-spinner"></span>
+          <AppIcon v-else name="download" />
+          <span>{{ downloading ? '打包中…' : '下载代码' }}</span>
+        </button>
         <button type="button" class="btn btn-ghost btn-sm" :disabled="!loaded" @click="openDetail">
           <AppIcon name="info" />应用详情
         </button>
@@ -1052,7 +1322,7 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
     </header>
 
     <div class="ws-body project-body">
-      <!-- 左：对话与工具时间线 -->
+      <!-- 左：对话与文件改动 -->
       <section class="chat-panel">
         <div id="chat-message-list" class="msg-list" @scroll.passive="onChatScroll">
           <div v-if="messages.length || historyError" class="history-bar">
@@ -1089,7 +1359,7 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
           <div v-if="!messages.length && !generating" class="conversation-empty">
             <img :src="mascotAvatar" alt="LULU" />
             <h3>和 LULU 一起搭建工程项目</h3>
-            <p>描述你想创建或优化的网站，LULU 会通过工具逐步写出 Vue 3 工程并自动构建。</p>
+            <p>描述你想创建或优化的网站，LULU 会一步步帮你搭建 Vue 3 工程并自动构建。</p>
           </div>
 
           <template v-for="msg in messages" :key="msg.id">
@@ -1105,7 +1375,34 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
             <div v-else class="msg-row ai">
               <div class="avatar avatar-ai"><img :src="mascotAvatar" alt="LULU" /></div>
               <div class="msg-stack">
+                <!-- 生成中：按发生顺序展示文字段落与写入/修改文件的代码块 -->
+                <template v-if="isStreamingAssistant(msg) && msg.status !== 'FAILED'">
+                  <template v-for="block in liveBlocks" :key="block.key">
+                    <div v-if="block.type === 'text'" class="bubble bubble-ai">
+                      {{ block.text }}
+                    </div>
+                    <div v-else class="live-code">
+                      <div class="live-code-head">
+                        <AppIcon name="code" />
+                        <span class="live-code-kind">
+                          {{ block.tool === 'edit_file' ? '修改文件' : '写入文件' }}
+                        </span>
+                        <span class="live-code-path" :title="block.path">{{ block.path }}</span>
+                        <span v-if="block.status === 'running'" class="mini-spinner"></span>
+                      </div>
+                      <pre v-if="block.content" class="live-code-pre"><code v-html="block.html"></code></pre>
+                      <div v-else class="live-code-wait">正在生成代码…</div>
+                    </div>
+                  </template>
+                  <div v-if="!liveBlocks.length" class="bubble bubble-ai">
+                    <span class="m-typing"><i></i><i></i><i></i></span
+                    >{{ generating ? stageText : '' }}
+                  </div>
+                </template>
+
+                <!-- 生成结束（含历史消息）：气泡只展示收尾总结 -->
                 <div
+                  v-else
                   class="bubble bubble-ai"
                   :class="{
                     'bubble-failed': msg.status === 'FAILED',
@@ -1119,50 +1416,87 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
                   <template v-else-if="msg.status === 'GENERATING' && msg.id > 0">
                     <span class="m-typing"><i></i><i></i><i></i></span>AI 正在生成中…
                   </template>
-                  <template v-else>
-                    <span v-if="isStreamingAssistant(msg) && generating" class="m-typing">
-                      <i></i><i></i><i></i>
-                    </span>{{ msg.content || (generating ? stageText : '') }}
-                  </template>
+                  <template v-else>{{ msg.content }}</template>
                 </div>
 
-                <!-- 工具调用时间线 -->
-                <div v-if="callsOf(msg).length" class="tool-card">
+                <!-- 文件改动清单：只展示新增/修改/删除的文件，不展示工具名与调用次数 -->
+                <div
+                  v-if="msg.status !== 'FAILED' && fileChangesOf(msg).length"
+                  class="file-card"
+                >
                   <button
                     v-if="!isStreamingAssistant(msg)"
                     type="button"
-                    class="tool-card-head"
-                    :aria-expanded="Boolean(expandedTools[msg.id])"
-                    @click="toggleTools(msg)"
+                    class="file-card-head"
+                    :aria-expanded="isChangesOpen(msg)"
+                    @click="toggleChanges(msg)"
                   >
                     <AppIcon name="code" />
-                    <span>调用了 {{ callsOf(msg).length }} 个工具</span>
-                    <span class="tool-caret">{{ expandedTools[msg.id] ? '收起' : '展开' }}</span>
+                    <span>本次改动</span>
+                    <span class="file-counts">
+                      <span v-if="fileChangeCounts(msg).created" class="file-count create">
+                        新增 {{ fileChangeCounts(msg).created }}
+                      </span>
+                      <span v-if="fileChangeCounts(msg).modified" class="file-count modify">
+                        修改 {{ fileChangeCounts(msg).modified }}
+                      </span>
+                      <span v-if="fileChangeCounts(msg).deleted" class="file-count delete">
+                        删除 {{ fileChangeCounts(msg).deleted }}
+                      </span>
+                    </span>
+                    <span class="file-caret">{{ isChangesOpen(msg) ? '收起' : '展开' }}</span>
                   </button>
-                  <div v-else class="tool-card-head live">
+                  <div v-else class="file-card-head live">
                     <span class="mini-spinner"></span>
-                    <span>正在调用工具（{{ callsOf(msg).length }}）</span>
+                    <span>正在更新文件</span>
+                    <span class="file-counts">
+                      <span class="file-count">已改动 {{ fileChangeCounts(msg).total }} 个文件</span>
+                    </span>
                   </div>
-                  <div v-if="isStreamingAssistant(msg) || expandedTools[msg.id]" class="tool-list">
+                  <div
+                    v-if="isStreamingAssistant(msg) || isChangesOpen(msg)"
+                    class="file-list"
+                  >
                     <div
-                      v-for="(call, idx) in callsOf(msg)"
-                      :key="`${msg.id}-${idx}`"
-                      class="tool-row"
-                      :class="call.status"
+                      v-for="item in fileChangesOf(msg)"
+                      :key="item.path"
+                      class="file-item"
                     >
-                      <span class="tool-ic">
-                        <span v-if="call.status === 'running'" class="mini-spinner"></span>
-                        <AppIcon v-else-if="call.status === 'failed'" name="close" />
-                        <AppIcon v-else name="check" />
-                      </span>
-                      <span class="tool-name">{{ call.tool }}</span>
-                      <span v-if="call.path" class="tool-path" :title="call.path || ''">
-                        {{ call.path }}
-                      </span>
-                      <span class="tool-state">{{ toolStatusText(call.status) }}</span>
-                      <span v-if="call.summary" class="tool-summary" :title="call.summary || ''">
-                        {{ call.summary }}
-                      </span>
+                      <button
+                        v-if="canPreviewFile(msg, item)"
+                        type="button"
+                        class="file-row file-row-btn"
+                        :class="{ open: isFileOpen(msg, item.path) }"
+                        :aria-expanded="isFileOpen(msg, item.path)"
+                        @click="toggleFile(msg, item.path)"
+                      >
+                        <span class="file-badge" :class="item.action">
+                          {{ fileActionText(item.action) }}
+                        </span>
+                        <span class="file-path" :title="item.path">{{ item.path }}</span>
+                        <span class="file-toggle">
+                          {{ isFileOpen(msg, item.path) ? '收起' : '代码' }}
+                        </span>
+                      </button>
+                      <div v-else class="file-row">
+                        <span class="file-badge" :class="item.action">
+                          {{ fileActionText(item.action) }}
+                        </span>
+                        <span class="file-path" :title="item.path">{{ item.path }}</span>
+                        <span v-if="item.running" class="mini-spinner file-spinner"></span>
+                      </div>
+                      <div
+                        v-if="canPreviewFile(msg, item) && isFileOpen(msg, item.path)"
+                        class="file-code"
+                      >
+                        <pre
+                          v-if="expandedFileOf(msg, item.path).html"
+                          class="file-code-pre"
+                        ><code v-html="expandedFileOf(msg, item.path).html"></code></pre>
+                        <div v-else class="file-code-empty">
+                          当前源码中没有这个文件的内容（可能已被后续修改或删除）
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1489,10 +1823,6 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
                 <i></i>{{ buildText(buildStatus) }}
               </span>
             </dd>
-          </div>
-          <div>
-            <dt>精选优先级</dt>
-            <dd>{{ app.priority ?? 0 }}</dd>
           </div>
           <div>
             <dt>创建时间</dt>

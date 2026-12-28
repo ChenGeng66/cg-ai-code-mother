@@ -28,15 +28,15 @@ import { RouterLink, RouterView } from 'vue-router'
   justify-content: space-between;
   gap: 16px;
   padding: 14px 24px;
-  background: #fff;
-  border-bottom: 1px solid #eee;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
 }
 .app-brand {
   font-weight: 700;
   font-size: 18px;
 }
 .app-links a {
-  color: #333;
+  color: var(--color-text);
   text-decoration: none;
   font-size: 14px;
 }

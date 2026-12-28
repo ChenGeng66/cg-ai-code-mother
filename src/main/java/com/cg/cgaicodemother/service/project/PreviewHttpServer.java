@@ -131,6 +131,10 @@ public class PreviewHttpServer {
     private void handle(HttpExchange exchange) {
         boolean head = "HEAD".equalsIgnoreCase(exchange.getRequestMethod());
         try {
+            // 工作台以 sandbox iframe 嵌入预览（无 allow-same-origin → 文档为 opaque origin），
+            // 构建产物中的 <script type="module" crossorigin> 按 CORS 抓取；需显式放行，否则脚本被拦导致白屏。
+            // 访问本身由 URL 中的签名 token 鉴权（且 Referrer-Policy: no-referrer），此处 '*' 不额外暴露资源。
+            exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
             String method = exchange.getRequestMethod();
             if (!"GET".equalsIgnoreCase(method) && !head) {
                 exchange.getResponseHeaders().set("Allow", "GET, HEAD");

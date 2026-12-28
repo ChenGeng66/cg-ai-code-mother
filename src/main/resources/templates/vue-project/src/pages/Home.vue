@@ -27,11 +27,11 @@ const features = [
 .home-title {
   margin: 0 0 8px;
   font-size: 26px;
-  color: #222;
+  color: var(--color-text);
 }
 .home-desc {
   margin: 0 0 20px;
-  color: #666;
+  color: var(--color-text-muted);
   line-height: 1.7;
 }
 .home-grid {
@@ -42,18 +42,18 @@ const features = [
 .home-card {
   padding: 16px;
   border-radius: 12px;
-  background: #fff;
-  border: 1px solid #eee;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
 }
 .home-card h2 {
   margin: 0 0 6px;
   font-size: 16px;
-  color: #222;
+  color: var(--color-text);
 }
 .home-card p {
   margin: 0;
   font-size: 13px;
-  color: #666;
+  color: var(--color-text-muted);
   line-height: 1.6;
 }
 </style>

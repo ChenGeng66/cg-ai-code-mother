@@ -249,13 +249,6 @@ function goBack() {
               </dd>
             </div>
             <div>
-              <dt>精选优先级</dt>
-              <dd class="meta-stars">
-                <AppIcon v-for="n in Math.min(priority, 5)" :key="n" name="star" />
-                {{ priority }}
-              </dd>
-            </div>
-            <div>
               <dt>创建时间</dt>
               <dd>{{ formatTime(app.createTime) }}</dd>
             </div>

@@ -12,6 +12,7 @@ import { useUserStore } from '@/stores/user'
 import {
   chatToGenCodeApi,
   deployAppApi,
+  downloadPlatformAppApi,
   getDeployStatusApi,
   getMessagesApi,
   getPlatformAppApi,
@@ -222,6 +223,7 @@ function selectFile(name: string) {
 const deployStatus = ref<DeployStatus>('NOT_DEPLOYED')
 const deployUrl = ref('')
 const deploying = ref(false)
+const downloading = ref(false)
 const deployBtn = ref<HTMLButtonElement | null>(null)
 let pollTimer: number | null = null
 let pollCount = 0
@@ -646,6 +648,19 @@ function startPolling() {
   }, 1500)
 }
 
+/** 下载源码 ZIP：后端打包当前应用原始源码（过滤 node_modules/dist/build/隐藏文件），浏览器保存到本地 */
+async function handleDownload() {
+  if (downloading.value || !loaded.value) return
+  downloading.value = true
+  try {
+    await downloadPlatformAppApi(appId, `${app.value?.appName || `app-${appId}`}.zip`)
+  } catch {
+    // 下载层已统一提示错误
+  } finally {
+    downloading.value = false
+  }
+}
+
 async function handleDeploy() {
   if (!canDeploy.value || deploying.value) return
   deploying.value = true
@@ -817,6 +832,17 @@ function onAppSaved(updated: PlatformApp) {
           <span v-if="deploying" class="mini-spinner"></span>
           <AppIcon v-else :name="deployIcon" />
           <span>{{ deploying ? '部署中…' : deployActionText }}</span>
+        </button>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :disabled="!loaded || downloading"
+          title="把当前应用源码打包成 ZIP 下载到本地，继续二次开发"
+          @click="handleDownload"
+        >
+          <span v-if="downloading" class="mini-spinner"></span>
+          <AppIcon v-else name="download" />
+          <span>{{ downloading ? '打包中…' : '下载代码' }}</span>
         </button>
         <button type="button" class="btn btn-ghost btn-sm" :disabled="!loaded" @click="openDetail">
           <AppIcon name="info" />应用详情
@@ -1047,10 +1073,6 @@ function onAppSaved(updated: PlatformApp) {
                 {{ modeText(app.codeGenType) }}
               </span>
             </dd>
-          </div>
-          <div>
-            <dt>精选优先级</dt>
-            <dd>{{ app.priority ?? 0 }}</dd>
           </div>
           <div>
             <dt>创建时间</dt>

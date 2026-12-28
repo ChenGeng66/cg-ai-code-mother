@@ -39,6 +39,8 @@ public class AiGenerationService {
     private final CodeValidator codeValidator;
     private final int maxRetry;
     private final long timeoutSeconds;
+    /** 流式空闲超时：连续多久没收到任何 token 就判定流已卡死并提前失败（0 表示不启用） */
+    private final long streamIdleTimeoutSeconds;
 
     /**
      * 代码增量合并推送：累计字符数达到该值即推送一次。
@@ -52,11 +54,13 @@ public class AiGenerationService {
     public AiGenerationService(AppGenerator appGenerator,
                                CodeValidator codeValidator,
                                @Value("${ai.retry:2}") int maxRetry,
-                               @Value("${ai.timeout-seconds:300}") long timeoutSeconds) {
+                               @Value("${ai.timeout-seconds:300}") long timeoutSeconds,
+                               @Value("${ai.stream-idle-timeout-seconds:60}") long streamIdleTimeoutSeconds) {
         this.appGenerator = appGenerator;
         this.codeValidator = codeValidator;
         this.maxRetry = maxRetry;
         this.timeoutSeconds = timeoutSeconds;
+        this.streamIdleTimeoutSeconds = streamIdleTimeoutSeconds;
     }
 
     /**
@@ -141,6 +145,8 @@ public class AiGenerationService {
         StreamCodeExtractor extractor = new StreamCodeExtractor();
         Map<String, StringBuilder> pending = new LinkedHashMap<>();
         long[] lastFlushAt = {System.nanoTime()};
+        // 最近一次收到模型回调（token / 完成 / 出错）的时间，用于识别「流卡死但连接没断」
+        long[] lastActivityAt = {System.nanoTime()};
         CompletableFuture<FinishReason> finished = new CompletableFuture<>();
 
         stream
@@ -148,6 +154,7 @@ public class AiGenerationService {
                     if (finished.isDone()) {
                         return;
                     }
+                    lastActivityAt[0] = System.nanoTime();
                     try {
                         fullText.append(token);
                         synchronized (pending) {
@@ -175,6 +182,7 @@ public class AiGenerationService {
                     if (finished.isDone()) {
                         return;
                     }
+                    lastActivityAt[0] = System.nanoTime();
                     try {
                         synchronized (pending) {
                             flushCode(emitter, pending);
@@ -191,21 +199,48 @@ public class AiGenerationService {
                     }
                     finished.complete(response.finishReason());
                 })
-                .onError(finished::completeExceptionally);
+                .onError(error -> {
+                    lastActivityAt[0] = System.nanoTime();
+                    finished.completeExceptionally(error);
+                });
         stream.start();
 
-        try {
-            FinishReason finishReason = finished.get(timeoutSeconds, TimeUnit.SECONDS);
-            return new StreamResult(fullText.toString(), finishReason, null);
-        } catch (TimeoutException e) {
-            return new StreamResult(null, null, new IllegalStateException("AI 生成超时"));
-        } catch (ExecutionException e) {
-            Throwable cause = e.getCause() != null ? e.getCause() : e;
-            return new StreamResult(null, null, cause);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new StreamResult(null, null, e);
+        long deadlineAt = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        long idleNanos = streamIdleTimeoutSeconds > 0
+                ? TimeUnit.SECONDS.toNanos(streamIdleTimeoutSeconds) : Long.MAX_VALUE;
+        // 分段等待：总超时兜底，同时每段检查「空闲时长」，把卡死的流尽早识别出来
+        long pollNanos = TimeUnit.SECONDS.toNanos(1);
+        while (true) {
+            long remaining = deadlineAt - System.nanoTime();
+            long waitNanos = Math.min(pollNanos, Math.max(0, remaining));
+            try {
+                FinishReason finishReason = finished.get(waitNanos, TimeUnit.NANOSECONDS);
+                return new StreamResult(fullText.toString(), finishReason, null);
+            } catch (TimeoutException e) {
+                long now = System.nanoTime();
+                if (now - lastActivityAt[0] >= idleNanos) {
+                    return abandon(finished, new IllegalStateException(
+                            "AI 流式输出中断：连续 " + streamIdleTimeoutSeconds + " 秒未收到新内容"));
+                }
+                if (now >= deadlineAt) {
+                    return abandon(finished, new IllegalStateException("AI 生成超时"));
+                }
+            } catch (ExecutionException e) {
+                return abandon(finished, e.getCause() != null ? e.getCause() : e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return abandon(finished, e);
+            }
         }
+    }
+
+    /**
+     * 放弃当前流：把 future 置为已完成，后续迟到的 token 回调会因 {@code finished.isDone()} 直接忽略，
+     * 避免已失败/已重试的旧流继续往 SSE 推脏数据。
+     */
+    private StreamResult abandon(CompletableFuture<FinishReason> finished, Throwable error) {
+        finished.completeExceptionally(error);
+        return new StreamResult(null, null, error);
     }
 
     private int pendingCharCount(Map<String, StringBuilder> pending) {

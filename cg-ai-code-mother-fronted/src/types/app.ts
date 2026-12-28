@@ -9,6 +9,8 @@ export interface ToolCallRecord {
   path?: string | null
   status: 'success' | 'failed' | 'running' | string
   summary?: string | null
+  /** 文件改动类型：create 新增 / modify 修改 / delete 删除；只读工具为空（历史数据可能缺失） */
+  action?: string | null
 }
 
 export interface AppInfo {
@@ -52,6 +54,9 @@ export interface SseTool {
   path?: string | null
   status?: 'success' | 'failed' | string | null
   summary?: string | null
+  action?: string | null
+  /** 写入/修改成功后的完整文件内容（仅用于生成中实时展示代码，不落库） */
+  content?: string | null
 }
 
 /** SSE 事件：生成结果 */
@@ -59,6 +64,8 @@ export interface SseResult {
   appId: number
   mode?: GenerateMode
   summary: string
+  /** 最终 assistant 正文（工程项目：最后一次工具调用后的收尾总结；中间过程仅在流式阶段展示） */
+  content?: string
   /** 本轮用户消息 id（仅平台化对话生成返回） */
   userMessageId?: number
   /** 本轮 assistant 消息 id（仅平台化对话生成返回） */
@@ -128,6 +135,7 @@ export interface PlatformApp {
 export interface CreateAppPayload {
   initPrompt: string
   appName?: string
+  /** 生成形态：用户端不传，由服务端按 initPrompt 自动判定；仅调试/兼容时显式指定 */
   codeGenType?: GenerateMode
 }
 

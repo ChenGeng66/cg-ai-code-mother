@@ -42,6 +42,55 @@ class ProjectFileToolsTest {
 
         assertEquals(4, trace.size());
         assertTrue(trace.stream().allMatch(c -> "success".equals(c.getStatus())));
+        assertEquals("create", trace.get(0).getAction());
+        assertEquals(null, trace.get(1).getAction());
+        assertEquals(null, trace.get(2).getAction());
+        assertEquals("delete", trace.get(3).getAction());
+    }
+
+    @Test
+    void latestContentTracksWriteEditAndDelete(@TempDir Path dir) {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        assertEquals(null, t.latestContent("src/a.js"));
+
+        t.write_file("src/a.js", "const a = 1;");
+        assertEquals("const a = 1;", t.latestContent("src/a.js"));
+        // 路径按工具相同规则归一化（去首尾空白）后命中
+        assertEquals("const a = 1;", t.latestContent(" src/a.js "));
+
+        t.edit_file("src/a.js", "1", "2");
+        assertEquals("const a = 2;", t.latestContent("src/a.js"));
+
+        // 失败写入不更新内容
+        t.write_file("src/a.js", "x".repeat(300000));
+        assertEquals("const a = 2;", t.latestContent("src/a.js"));
+
+        t.delete_file("src/a.js");
+        assertEquals(null, t.latestContent("src/a.js"));
+        assertEquals(null, t.latestContent("../escape.js"));
+    }
+
+    @Test
+    void writeFileActionDistinguishesCreateModifyAndInitialGeneration(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        t.write_file("src/a.js", "1");
+        t.write_file("src/a.js", "2");
+        assertEquals("create", trace.get(0).getAction());
+        assertEquals("modify", trace.get(1).getAction());
+
+        // 首次生成：覆盖模板种子文件也算本轮新增
+        List<ToolCallVO> initialTrace = new ArrayList<>();
+        ProjectFileTools initial = new ProjectFileTools(dir, initialTrace, 30, 204800, 1572864, true);
+        initial.write_file("src/a.js", "3");
+        assertEquals("create", initialTrace.get(0).getAction());
+        initial.edit_file("src/a.js", "3", "4");
+        assertEquals("create", initialTrace.get(1).getAction());
+
+        // 修改场景：edit_file 记为修改
+        t.edit_file("src/a.js", "4", "5");
+        assertEquals("modify", trace.get(trace.size() - 1).getAction());
     }
 
     @Test
@@ -137,5 +186,122 @@ class ProjectFileToolsTest {
         assertFalse(res.contains("dist/"), res);
         assertFalse(res.contains(".hidden.js"), res);
         assertTrue(trace.get(0).getSummary().contains("共 1 个文件"), trace.get(0).getSummary());
+    }
+
+    @Test
+    void editFileReplacesOnlyUniqueSnippet(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        t.write_file("src/styles/base.css", ":root {\n  --color-primary: #4f46e5;\n  --color-bg: #ffffff;\n}\n");
+        String res = t.edit_file("src/styles/base.css", "--color-primary: #4f46e5;", "--color-primary: #f97316;");
+        assertTrue(res.startsWith("已修改文件"), res);
+        String content = Files.readString(dir.resolve("src/styles/base.css"), StandardCharsets.UTF_8);
+        assertTrue(content.contains("--color-primary: #f97316;"), content);
+        assertTrue(content.contains("--color-bg: #ffffff;"), content);
+        ToolCallVO last = trace.get(trace.size() - 1);
+        assertEquals("edit_file", last.getTool());
+        assertEquals("success", last.getStatus());
+    }
+
+    @Test
+    void editFileMissingSnippetFails(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        t.write_file("src/styles/base.css", "body { color: #333; }");
+        String res = t.edit_file("src/styles/base.css", "color: #999;", "color: #000;");
+        assertTrue(res.startsWith("修改失败"), res);
+        assertTrue(res.contains("未找到 old_string"), res);
+        assertTrue(Files.readString(dir.resolve("src/styles/base.css"), StandardCharsets.UTF_8).contains("#333"));
+        assertEquals("failed", trace.get(trace.size() - 1).getStatus());
+    }
+
+    @Test
+    void editFileAmbiguousSnippetFails(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        t.write_file("src/a.js", "const a = '#fff';\nconst b = '#fff';\n");
+        String res = t.edit_file("src/a.js", "'#fff'", "'#000'");
+        assertTrue(res.startsWith("修改失败"), res);
+        assertTrue(res.contains("出现多次"), res);
+        assertEquals(2, Files.readString(dir.resolve("src/a.js"), StandardCharsets.UTF_8).split("#fff", -1).length - 1);
+        assertEquals("failed", trace.get(trace.size() - 1).getStatus());
+    }
+
+    @Test
+    void editFileEmptyReplacementDeletesSnippet(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        t.write_file("src/a.js", "line1\nline2\nline3");
+        String res = t.edit_file("src/a.js", "line2\n", "");
+        assertTrue(res.startsWith("已修改文件"), res);
+        assertEquals("line1\nline3", Files.readString(dir.resolve("src/a.js"), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void editFileRejectsMissingFileAndBadPaths(@TempDir Path dir) {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        assertTrue(t.edit_file("src/none.js", "a", "b").startsWith("修改失败"));
+        assertTrue(t.edit_file("../evil.js", "a", "b").startsWith("修改失败"));
+        assertTrue(t.edit_file("scripts/run.sh", "a", "b").contains("不支持的文件类型"));
+        assertTrue(trace.stream().allMatch(c -> "failed".equals(c.getStatus())));
+    }
+
+    @Test
+    void editFileRejectsEmptyOldOrUnchanged(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        t.write_file("src/a.js", "const x = 1;");
+        assertTrue(t.edit_file("src/a.js", "", "x").contains("old_string 不能为空"));
+        assertTrue(t.edit_file("src/a.js", "const x = 1;", "const x = 1;").contains("无需修改"));
+    }
+
+    @Test
+    void editFileNewContentTooLargeRejected(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 20, 100000);
+        t.write_file("src/a.js", "1234567890");
+        String res = t.edit_file("src/a.js", "1234567890", "1234567890123456789012345");
+        assertTrue(res.contains("单文件超过大小上限"), res);
+        assertEquals("1234567890", Files.readString(dir.resolve("src/a.js"), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void editFileReplaceAllReplacesEveryOccurrence(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        t.write_file("src/a.js", "const a = '#fff';\nconst b = '#fff';\nconst c = '#fff';\nconst d = '#000';");
+        String res = t.edit_file("src/a.js", "'#fff'", "'#111'", Boolean.TRUE);
+        assertTrue(res.startsWith("已修改文件"), res);
+        assertTrue(res.contains("替换 3 处"), res);
+        String content = Files.readString(dir.resolve("src/a.js"), StandardCharsets.UTF_8);
+        assertEquals(0, content.split("#fff", -1).length - 1, content);
+        assertEquals(3, content.split("'#111'", -1).length - 1, content);
+        assertTrue(content.contains("'#000'"), content);
+        ToolCallVO last = trace.get(trace.size() - 1);
+        assertEquals("success", last.getStatus());
+        assertTrue(last.getSummary().contains("批量替换 3 处"), last.getSummary());
+    }
+
+    @Test
+    void editFileReplaceAllNoMatchFails(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        t.write_file("src/a.js", "const a = 1;");
+        String res = t.edit_file("src/a.js", "const a = 2;", "const a = 3;", Boolean.TRUE);
+        assertTrue(res.startsWith("修改失败"), res);
+        assertTrue(res.contains("未找到 old_string"), res);
+        assertEquals("failed", trace.get(trace.size() - 1).getStatus());
+    }
+
+    @Test
+    void editFileReplaceAllFalseStillRequiresUnique(@TempDir Path dir) throws IOException {
+        List<ToolCallVO> trace = new ArrayList<>();
+        ProjectFileTools t = tools(dir, trace, 30, 204800, 1572864);
+        t.write_file("src/a.js", "a\na\n");
+        String res = t.edit_file("src/a.js", "a", "b", Boolean.FALSE);
+        assertTrue(res.startsWith("修改失败"), res);
+        assertTrue(res.contains("replace_all=true"), res);
+        assertEquals("a\na\n", Files.readString(dir.resolve("src/a.js"), StandardCharsets.UTF_8));
     }
 }

@@ -240,8 +240,10 @@ public class AppChatFacade {
         appBuildStorage.clearDistAndLog(app.getId());
 
         // 先落库收口（带工具调用轨迹），再触发自动构建与推送 SSE result
+        // 消息正文 = 收尾总结（中间过程仅在流式阶段展示，不落库也不回显）
         String summary = result.summary() == null ? "" : result.summary();
-        chatMessageService.finishTurnSuccess(turn.assistantMessageId(), summary, ToolCallJsonUtils.toJson(trace));
+        String content = StrUtil.isBlank(result.content()) ? summary : result.content();
+        chatMessageService.finishTurnSuccess(turn.assistantMessageId(), content, ToolCallJsonUtils.toJson(trace));
 
         safeSendStatus(emitter, "BUILDING", "已保存工程代码，正在构建项目...");
         appBuildService.triggerAuto(app.getId());
@@ -259,6 +261,7 @@ public class AppChatFacade {
         payload.put("appId", app.getId());
         payload.put("codeGenType", type.getCode());
         payload.put("summary", summary);
+        payload.put("content", content);
         payload.put("fileCount", result.fileCount());
         payload.put("userMessageId", turn.userMessageId());
         payload.put("assistantMessageId", turn.assistantMessageId());

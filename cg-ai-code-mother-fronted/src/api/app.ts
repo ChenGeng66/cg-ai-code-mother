@@ -1,4 +1,4 @@
-import { http } from '@/api/request'
+import { http, downloadBlob, saveBlob } from '@/api/request'
 import { TOKEN_KEY } from '@/api/request'
 import type { PageResult } from '@/types/user'
 import type {
@@ -213,6 +213,12 @@ export function getPlatformPreviewApi(appId: number) {
 /** 平台化应用源码 */
 export function getPlatformSourceApi(appId: number) {
   return http.get<AppFile[]>(`/app/manage/${appId}/source`)
+}
+
+/** 下载应用源码（ZIP）：仅创建者可用，后端打包原始工程目录并过滤 node_modules/dist/build/隐藏文件 */
+export async function downloadPlatformAppApi(appId: number, fallbackName: string) {
+  const { blob, filename } = await downloadBlob(`/app/manage/${appId}/download`, fallbackName)
+  saveBlob(blob, filename)
 }
 
 /** 对话历史（游标分页，时间正序）：不传 lastId = 最新一页，否则加载更早一页 */

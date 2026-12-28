@@ -110,6 +110,10 @@ public final class SseHelper {
         private String status;
         /** 结果摘要（end 阶段，≤120 字符） */
         private String summary;
+        /** 文件改动类型：create / modify / delete；只读类工具为 null */
+        private String action;
+        /** 文件完整内容（仅 write_file / edit_file 成功结束事件携带，用于前端流式展示写入的代码；不落库） */
+        private String content;
 
         public ToolData() {
         }
@@ -125,12 +129,25 @@ public final class SseHelper {
 
         /** 结束事件 */
         public static ToolData end(String tool, String path, String status, String summary) {
+            return end(tool, path, status, summary, null);
+        }
+
+        /** 结束事件（带文件改动类型） */
+        public static ToolData end(String tool, String path, String status, String summary, String action) {
+            return end(tool, path, status, summary, action, null);
+        }
+
+        /** 结束事件（带文件改动类型与写入/修改后的完整文件内容） */
+        public static ToolData end(String tool, String path, String status, String summary,
+                                   String action, String content) {
             ToolData data = new ToolData();
             data.setPhase("end");
             data.setTool(tool);
             data.setPath(path);
             data.setStatus(status);
             data.setSummary(summary);
+            data.setAction(action);
+            data.setContent(content);
             return data;
         }
     }

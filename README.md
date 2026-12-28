@@ -122,7 +122,7 @@ ai:
 
 ## 工程项目生成模块（Vue 3 + Vite）
 
-创建应用时选择形态「工程项目」（`codeGenType=vue`），AI 通过 LangChain4j 工具调用（`list_files / read_file / write_file / delete_file`）逐文件搭建 Vue 3 + Vite 工程；前端只流式展示计划文本与工具调用时间线，不展示代码正文。保存后自动调用 builder 容器执行 `npm run build`，构建产物由独立预览服务托管（签名短期 URL），可部署到 8090。
+创建应用时只需输入需求，服务端按 `initPrompt` 自动判定形态（`AppGenerationTypeInferrer`：命中后台/管理系统/登录权限/多页面等信号或 ≥2 个功能模块词 → `vue` 工程项目；需求较长或要求多文件 → `multi`；其余 → `single`；`codeGenType` 仍可显式传入覆盖）。判定为 `vue` 后，AI 通过 LangChain4j 工具调用（`list_files / read_file / write_file / edit_file(支持 replace_all 批量替换) / delete_file`）逐文件搭建 Vue 3 + Vite 工程；继续修改遵循最小改动原则：优先用 `edit_file` 局部替换，**主题色集中在 `src/styles/base.css` 的 `:root` CSS 变量**（模板与首次生成提示词均已约束），改配色只动变量、不重写页面；前端只流式展示计划文本与生成状态（**不向用户展示工具调用次数/明细**，工具轨迹仅落库供管理与排查），不展示代码正文。保存后自动调用 builder 容器执行 `npm run build`，构建产物由独立预览服务托管（签名短期 URL），可部署到 8090。
 
 - **统一生成**：`POST /app/chat/gen-code`（SSE 扩展 `text` / `tool` 事件；`result` 增 `codeGenType/fileCount/buildStatus`；构建中再次生成返回 `40903`）
 - **构建接口**（`/app/build`，均需登录 + 应用归属）：`GET /{appId}/status`、`POST /{appId}/build`、`GET /{appId}/log?offset=`（增量日志，单次 ≤64K 字符）、`GET /{appId}/preview`（返回签名预览地址 `http://localhost:8125/p/{appId}/{token}/`）
@@ -130,7 +130,7 @@ ai:
 - **部署**：仅 `buildStatus=SUCCESS` 可部署（否则 `40012`）；发布 `build/{appId}/dist` 构建产物到 `deploy/{deployKey}/`，沿用 8090 nginx（`base:'./'` + hash 路由无需改 nginx）
 - **存储**：工程源码 `uploads/app-code/vue_{appId}/`；构建产物与日志 `uploads/build/{appId}/`；临时目录 `uploads/tmp/`
 - **错误码**：`40012` 构建未就绪、`40903` 构建中互斥、`50014` 构建服务异常、`50015` 工程生成失败
-- **前端页面**：`/app/project/:id`（工程工作台：左侧对话 + 工具时间线；右侧「预览 / 源码 / 构建日志」标签页；顶栏重新构建、部署/重新部署、下线、应用详情）；首页创建形态选择；`/app/chat/:id` 加载到 `vue` 类型会自动跳转工作台
+- **前端页面**：`/app/project/:id`（工程工作台：左侧对话 + 工具时间线；右侧「预览 / 源码 / 构建日志」标签页；顶栏重新构建、部署/重新部署、下线、应用详情）；首页无形态选择（服务端自动判定，按返回的 `codeGenType` 跳转工作台或对话页）；`/app/chat/:id` 加载到 `vue` 类型会自动跳转工作台
 
 需求见 `docs/17-工程项目生成-需求.md`，方案见 `docs/18-工程项目生成-方案设计.md`，排期见 `docs/19-工程项目生成-开发排期.md`。
 

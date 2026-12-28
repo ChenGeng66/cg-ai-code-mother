@@ -39,6 +39,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 工程项目生成编排服务（方案 18 3.3 / 3.6）：工具调用 Agent + SSE text/tool 流式 + 校验修复重试。
@@ -66,6 +67,8 @@ public class ProjectGenerationService {
     private static final long TEXT_FLUSH_INTERVAL_MILLIS = 30;
     /** 摘要最大长度（方案 18 3.5） */
     private static final int SUMMARY_MAX_LENGTH = 100;
+    /** assistant 消息正文最大长度（本轮完整流式文本，超长截断保护） */
+    static final int CONTENT_MAX_LENGTH = 10000;
     /** 轨迹摘要最大长度（与 ProjectFileTools 一致） */
     private static final int TRACE_SUMMARY_MAX_LENGTH = 120;
 
@@ -86,7 +89,7 @@ public class ProjectGenerationService {
                                     ProjectCodeStorage projectCodeStorage,
                                     ProjectValidator projectValidator,
                                     ObjectMapper objectMapper,
-                                    @Value("${ai.project.max-steps:50}") int maxSteps,
+                                    @Value("${ai.project.max-steps:80}") int maxSteps,
                                     @Value("${ai.project.retry:1}") int maxRetry,
                                     @Value("${ai.project.total-timeout-seconds:300}") long totalTimeoutSeconds,
                                     @Value("${ai.project.max-files:30}") int maxFiles,
@@ -123,6 +126,8 @@ public class ProjectGenerationService {
                                      SseEmitter emitter, List<ToolCallVO> trace) {
         Path workDir = first ? projectCodeStorage.createFromTemplate() : projectCodeStorage.copyToTemp(appId);
         long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(totalTimeoutSeconds);
+        // 本轮完整流式文本（仅用于流式推送进度）；最终消息正文只保留最后一段收尾总结
+        StringBuilder turnText = new StringBuilder();
         boolean success = false;
         try {
             String instruction = buildInstruction(first, requirement, memory);
@@ -130,14 +135,20 @@ public class ProjectGenerationService {
                 if (System.nanoTime() >= deadlineNanos) {
                     throw new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "工程项目生成超时，请稍后重试");
                 }
-                AgentRun run = runAgent(workDir, instruction, emitter, trace, deadlineNanos);
+                if (attempt > 0 && turnText.length() > 0) {
+                    turnText.append("\n\n");
+                }
+                AgentRun run = runAgent(workDir, instruction, emitter, trace, deadlineNanos, turnText, first);
                 ProjectValidator.ValidationResult validation = projectValidator.validate(workDir);
                 if (validation.ok()) {
                     String fallback = (first ? "已生成工程项目（" : "已更新工程项目（")
                             + validation.fileCount() + " 个文件）";
-                    String summary = buildSummary(run.finalText(), fallback);
+                    // 最终消息只保留收尾总结（中间过程文本已在流式阶段展示过，不再保留）
+                    String closing = run.closingText();
+                    String summary = buildSummary(closing, fallback);
+                    String content = buildContent(closing, summary);
                     success = true;
-                    return new ProjectGenResult(summary, validation.fileCount(), workDir);
+                    return new ProjectGenResult(summary, content, validation.fileCount(), workDir);
                 }
                 if (attempt < maxRetry) {
                     safeSendStatus(emitter, "REPAIR",
@@ -170,9 +181,25 @@ public class ProjectGenerationService {
      * 通过 TokenStream 挂载流式回调并等待本轮结束（含多步工具调用循环）。
      */
     private AgentRun runAgent(Path workDir, String instruction, SseEmitter emitter,
-                              List<ToolCallVO> trace, long deadlineNanos) {
-        ProjectFileTools tools = new ProjectFileTools(workDir, trace, maxFiles, maxFileBytes, maxTotalBytes);
-        RunCallbacks callbacks = new RunCallbacks(emitter, trace, objectMapper);
+                              List<ToolCallVO> trace, long deadlineNanos, StringBuilder turnText,
+                              boolean initialGeneration) {
+        ProjectFileTools tools = new ProjectFileTools(workDir, trace, maxFiles, maxFileBytes, maxTotalBytes, initialGeneration);
+        StringBuilder pendingText = new StringBuilder();
+        // 收尾总结跟踪：工具调用发生时丢弃当前段，只保留最后一次工具调用之后模型输出的文本
+        ClosingTextTracker closingTracker = new ClosingTextTracker();
+        long[] lastFlushAt = {System.nanoTime()};
+        // 工具调用前的文本尾巴：模型输出一段文字后直接转入工具调用时，先把缓冲区分片推送完，
+        // 否则不足阈值（32 字/30ms）的尾巴会滞留在缓冲区，前端在工具执行期间只看到半句话。
+        Runnable flushPendingText = () -> {
+            synchronized (pendingText) {
+                flushText(emitter, pendingText);
+                lastFlushAt[0] = System.nanoTime();
+                closingTracker.discardSegment();
+            }
+        };
+        // 工具调用轮次标记：工具执行后模型再次输出文本时，与上一段文本之间补空行（避免「计划 4.」与结尾提示粘连）
+        AtomicBoolean afterToolRound = new AtomicBoolean(false);
+        RunCallbacks callbacks = new RunCallbacks(emitter, trace, objectMapper, afterToolRound, flushPendingText, tools);
 
         VueProjectGenerator agent = AiServices.builder(VueProjectGenerator.class)
                 .streamingChatModel(projectStreamingChatModel)
@@ -188,8 +215,6 @@ public class ProjectGenerationService {
 
         TokenStream stream = agent.generate(instruction);
         CompletableFuture<ChatResponse> finished = new CompletableFuture<>();
-        StringBuilder pendingText = new StringBuilder();
-        long[] lastFlushAt = {System.nanoTime()};
 
         stream
                 .onPartialResponse(token -> {
@@ -197,7 +222,15 @@ public class ProjectGenerationService {
                         return;
                     }
                     synchronized (pendingText) {
+                        // 工具调用结束后的新一段文本：若已有内容且未以换行结尾，补一个空行分隔
+                        if (afterToolRound.getAndSet(false) && turnText.length() > 0
+                                && turnText.charAt(turnText.length() - 1) != '\n') {
+                            pendingText.append("\n\n");
+                            turnText.append("\n\n");
+                        }
                         pendingText.append(token);
+                        turnText.append(token);
+                        closingTracker.append(token);
                         long now = System.nanoTime();
                         boolean intervalReached = TimeUnit.NANOSECONDS.toMillis(now - lastFlushAt[0])
                                 >= TEXT_FLUSH_INTERVAL_MILLIS;
@@ -230,7 +263,7 @@ public class ProjectGenerationService {
             if (response != null && response.aiMessage() != null) {
                 finalText = response.aiMessage().text();
             }
-            return new AgentRun(finalText);
+            return new AgentRun(finalText, closingTracker.closingText());
         } catch (TimeoutException e) {
             // 标记结束：后续迟到的回调不再推送 SSE
             finished.completeExceptionally(e);
@@ -257,7 +290,7 @@ public class ProjectGenerationService {
         String lower = message.toLowerCase();
         if (lower.contains("exceeded") || lower.contains("round trips") || lower.contains("tool call")) {
             log.warn("工程项目生成超过工具调用上限: {}", message);
-            return new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "工具调用步数超过上限，请稍后重试");
+            return new BusinessException(ErrorCode.PROJECT_GENERATION_ERROR, "本次任务较复杂，生成步骤超出上限，请稍后重试或拆分需求后再试");
         }
         log.warn("工程项目模型调用失败: {}", message, cause);
         return new BusinessException(ErrorCode.AI_CALL_ERROR, "AI 调用失败，请稍后重试");
@@ -269,14 +302,21 @@ public class ProjectGenerationService {
     private String buildInstruction(boolean first, String requirement, String memory) {
         if (first) {
             return "用户需求：" + requirement
-                    + "\n\n请先给出简短的网站生成计划，再使用文件写入工具依次创建每个文件，最后给出简短的生成完毕提示。";
+                    + "\n\n请先给出简短的网站生成计划，再使用文件写入工具依次创建每个文件；"
+                    + "最后输出 1~2 句简短总结（50 字以内）说明已完成的效果，不要复述步骤或计划，不要列举任何文件名、路径或组件名（界面会自动展示本次改动的文件清单）。";
         }
         String safeMemory = StrUtil.blankToDefault(memory, ChatMemoryService.NO_MEMORY_PLACEHOLDER);
         return "当前应用已有工程项目源码（已放在工作目录内，可用 list_files / read_file 查看，所有文件以工作目录当前内容为准）。\n"
+                + "本次是「增量修改」任务，不是重新生成，请严格遵守最小改动原则：\n"
+                + "1. 先用 list_files 了解结构，只 read_file 与本次需求直接相关的文件，不要一次性读取全部文件。\n"
+                + "2. 只修改与本次需求直接相关的文件；与需求无关的文件禁止 write_file / delete_file，禁止重写整个工程。\n"
+                + "3. 能局部修改就用 edit_file 精准替换必要的几行；同一片段在文件中重复出现时设置 replace_all=true 一次全部替换，不要拆成多次调用；只有新建文件或确实需要整文件重写时才用 write_file。\n"
+                + "4. 配色/主题/字号/间距等外观需求：优先修改 src/styles/base.css 中的主题变量或相关样式行，保持页面结构、文案、业务逻辑与路由不变；旧工程颜色若硬编码在多个文件里，按文件用 edit_file + replace_all=true 批量替换，不要整文件重写。\n"
+                + "5. 写回文件时保留其余内容原样，不要顺手重排、重构或润色未要求的部分。\n"
                 + "历史对话记忆（此前成功轮次，仅用于理解迭代意图；与当前代码或本次修改需求冲突时，以当前代码和本次修改需求为准）：\n"
                 + safeMemory + "\n"
                 + "本次修改需求：" + requirement
-                + "\n\n请在现有工程基础上使用工具修改/新增/删除文件，最后给出简短的修改完毕提示。";
+                + "\n\n请在现有工程基础上完成上述最小必要修改；最后用 1~2 句简短的话总结本次修改效果（50 字以内）即可，不要复述修改步骤，不要列举文件名、路径或组件名（界面会自动展示本次改动的文件清单）。";
     }
 
     /** 结构校验修复指令（复用同一工作目录，仅补齐/修正问题） */
@@ -345,6 +385,21 @@ public class ProjectGenerationService {
         return fallback;
     }
 
+    /**
+     * 消息正文：仅保留收尾总结（保留换行），仅去首尾空白；为空回退摘要；超长截断保护。
+     * 中间过程文本只在流式阶段展示，不进入最终消息正文。
+     */
+    static String buildContent(String closingText, String fallback) {
+        String content = closingText == null ? "" : closingText.trim();
+        if (content.isEmpty()) {
+            return fallback;
+        }
+        if (content.length() > CONTENT_MAX_LENGTH) {
+            return content.substring(0, CONTENT_MAX_LENGTH) + "…";
+        }
+        return content;
+    }
+
     private static String truncateSummary(String summary) {
         if (summary == null) {
             return "";
@@ -371,8 +426,34 @@ public class ProjectGenerationService {
         return null;
     }
 
-    /** 单次 Agent 运行结果 */
-    private record AgentRun(String finalText) {
+    /**
+     * 收尾总结提取器：按「段」累计模型输出文本，模型转入工具调用时丢弃当前段。
+     *
+     * <p>流式阶段各段文本照常推给前端展示进度；全部写完后只保留最后一次工具调用之后的文本
+     * （模型输出的收尾总结）作为最终消息正文落库与展示。
+     */
+    static final class ClosingTextTracker {
+
+        private final StringBuilder current = new StringBuilder();
+
+        synchronized void append(String token) {
+            if (token != null && !token.isEmpty()) {
+                current.append(token);
+            }
+        }
+
+        /** 模型转入工具调用：丢弃当前段（中间过程文本） */
+        synchronized void discardSegment() {
+            current.setLength(0);
+        }
+
+        synchronized String closingText() {
+            return current.toString().trim();
+        }
+    }
+
+    /** 单次 Agent 运行结果（closingText 为收尾总结，可能为空） */
+    private record AgentRun(String finalText, String closingText) {
     }
 
     /**
@@ -386,6 +467,12 @@ public class ProjectGenerationService {
         private final SseEmitter emitter;
         private final List<ToolCallVO> trace;
         private final ObjectMapper objectMapper;
+        /** 工具调用轮次标记：供 onPartialResponse 在下一段文本前补空行 */
+        private final AtomicBoolean afterToolRound;
+        /** 工具执行前冲刷文本缓冲：保证模型转入工具调用前输出的话完整送达前端 */
+        private final Runnable flushPendingText;
+        /** 本轮文件工具：写/改成功后取最新文件内容随 SSE 下发（流式展示代码） */
+        private final ProjectFileTools tools;
         /** 已发送 start 事件的请求 key（按请求 id 或 name+arguments 去重） */
         private final Set<String> startedKeys = new HashSet<>();
         /** before 记录的本轮调用对应轨迹起始大小，用于判断工具内部是否已记录轨迹 */
@@ -393,13 +480,30 @@ public class ProjectGenerationService {
         private String currentTool;
         private String currentPath;
 
-        private RunCallbacks(SseEmitter emitter, List<ToolCallVO> trace, ObjectMapper objectMapper) {
+        private RunCallbacks(SseEmitter emitter, List<ToolCallVO> trace, ObjectMapper objectMapper,
+                             AtomicBoolean afterToolRound, Runnable flushPendingText, ProjectFileTools tools) {
             this.emitter = emitter;
             this.trace = trace;
             this.objectMapper = objectMapper;
+            this.afterToolRound = afterToolRound;
+            this.flushPendingText = flushPendingText;
+            this.tools = tools;
+        }
+
+        private void flushTextBeforeTool() {
+            if (flushPendingText == null) {
+                return;
+            }
+            try {
+                flushPendingText.run();
+            } catch (RuntimeException ignored) {
+                // 文本推送失败不影响工具调用本身
+            }
         }
 
         void onBeforeToolExecution(BeforeToolExecution before) {
+            flushTextBeforeTool();
+            afterToolRound.set(true);
             ToolExecutionRequest request = before == null ? null : before.request();
             if (request == null) {
                 return;
@@ -471,10 +575,19 @@ public class ProjectGenerationService {
             }
             String status = entry.getStatus() == null ? "success" : entry.getStatus();
             String summary = entry.getSummary() == null ? "" : entry.getSummary();
-            safeSendTool(emitter, SseHelper.ToolData.end(effectiveTool, effectivePath, status, truncateSummary(summary)));
+            // 写入/修改成功时附带最新文件内容（仅用于前端流式展示代码，不落库）
+            String fileContent = null;
+            if ("success".equals(status) && tools != null
+                    && ("write_file".equals(effectiveTool) || "edit_file".equals(effectiveTool))) {
+                fileContent = tools.latestContent(effectivePath);
+            }
+            safeSendTool(emitter, SseHelper.ToolData.end(effectiveTool, effectivePath, status,
+                    truncateSummary(summary), entry.getAction(), fileContent));
         }
 
         ToolErrorHandlerResult onToolArgumentsError(Throwable error, ToolErrorContext context) {
+            flushTextBeforeTool();
+            afterToolRound.set(true);
             ToolExecutionRequest request = context == null ? null : context.toolExecutionRequest();
             String tool = request == null || request.name() == null ? "unknown" : request.name();
             String path = extractPath(objectMapper, request == null ? null : request.arguments());
@@ -486,6 +599,8 @@ public class ProjectGenerationService {
         }
 
         ToolErrorHandlerResult onToolExecutionError(Throwable error, ToolErrorContext context) {
+            flushTextBeforeTool();
+            afterToolRound.set(true);
             ToolExecutionRequest request = context == null ? null : context.toolExecutionRequest();
             String tool = request == null || request.name() == null ? "unknown" : request.name();
             String path = extractPath(objectMapper, request == null ? null : request.arguments());

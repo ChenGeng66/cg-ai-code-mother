@@ -253,6 +253,16 @@
       <symbol id="i-star-face" viewBox="0 0 24 24">
         <path d="M12 2.4l2.8 6.2 6.7.6-5 4.5 1.5 6.6L12 16.9 6 20.3l1.5-6.6-5-4.5 6.7-.6z" fill="currentColor" />
       </symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path
+          d="M12 4v11M7.5 11.2 12 15.7l4.5-4.5M5 19.5h14"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
     </defs>
   </svg>
 </template>

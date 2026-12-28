@@ -10,7 +10,9 @@ import java.io.Serializable;
 /**
  * 创建应用请求
  *
- * <p>initPrompt 必填；appName / codeGenType 可选，服务端补默认值。
+ * <p>initPrompt 必填；appName 可选，服务端补默认值。
+ * codeGenType 对普通用户透明：不传时由服务端按 initPrompt 自动判定（vue / multi / single），
+ * 仅调试或兼容旧调用时显式传入。
  */
 @Data
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -25,6 +27,6 @@ public class AppCreateDTO implements Serializable {
     @Size(max = 256, message = "应用名称不能超过 256 字符")
     private String appName;
 
-    /** 代码生成类型（可选，缺省 single；仅允许 single / multi / vue） */
+    /** 生成形态（可选，缺省由服务端按 initPrompt 自动判定；显式传入时仅允许 single / multi / vue） */
     private String codeGenType;
 }

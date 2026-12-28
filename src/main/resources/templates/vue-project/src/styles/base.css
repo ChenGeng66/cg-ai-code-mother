@@ -1,3 +1,13 @@
+:root {
+  --color-bg: #f7f7f8;
+  --color-surface: #ffffff;
+  --color-text: #333333;
+  --color-text-muted: #666666;
+  --color-border: #eeeeee;
+  --color-primary: #4f46e5;
+  --color-primary-contrast: #ffffff;
+}
+
 *,
 *::before,
 *::after {
@@ -12,8 +22,8 @@ body {
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
-  color: #333;
-  background: #f7f7f8;
+  color: var(--color-text);
+  background: var(--color-bg);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
