@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import AppCover from '@/components/AppCover.vue'
+import AppCoverEditor from '@/components/AppCoverEditor.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import mascotImg from '@/assets/mascot.jpg'
 import {
@@ -37,11 +37,6 @@ const backPath = computed(() => {
   return isAdmin.value ? '/admin/app' : `/app/chat/${appId}`
 })
 
-const coverPreview = computed(() => {
-  if (!app.value) return ''
-  return isAdmin.value ? form.cover.trim() : app.value.cover || ''
-})
-
 onMounted(async () => {
   if (!appId || Number.isNaN(appId)) {
     message.error('应用 ID 非法')
@@ -62,6 +57,14 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+/** 封面即时生效（上传/恢复默认后立即写库），同步当前封面与页面状态 */
+function onCoverChange(cover: string | null) {
+  form.cover = cover || ''
+  if (app.value) {
+    app.value = { ...app.value, cover: cover }
+  }
+}
 
 function stepPriority(delta: number) {
   const current = Number.isInteger(form.priority) ? form.priority : 0
@@ -93,10 +96,6 @@ async function handleSubmit() {
     message.warning('应用名称不能超过 256 个字符')
     return
   }
-  if (isAdmin.value && form.cover.trim().length > 512) {
-    message.warning('封面 URL 不能超过 512 个字符')
-    return
-  }
   if (isAdmin.value && (!Number.isInteger(form.priority) || form.priority < 0)) {
     message.warning('优先级必须是大于等于 0 的整数')
     return
@@ -104,9 +103,9 @@ async function handleSubmit() {
   saving.value = true
   try {
     if (isAdmin.value) {
+      // 封面已通过上传/恢复默认接口即时生效，这里只提交名称与优先级
       await updateAdminAppApi(appId, {
         appName,
-        cover: form.cover.trim(),
         priority: form.priority,
       })
     } else {
@@ -153,14 +152,12 @@ function handleCancel() {
         <span class="tape tape-left"></span>
         <span class="tape tape-right tape-blue"></span>
 
-        <AppCover
-          variant="edit"
+        <AppCoverEditor
+          :app-id="app.id"
           :name="form.appName || app.appName"
-          :cover="coverPreview"
-          :seed="app.id"
-        >
-          <span class="edit-cover-label">封面预览</span>
-        </AppCover>
+          :cover="form.cover"
+          @update:cover="onCoverChange"
+        />
 
         <form class="edit-form" novalidate @submit.prevent="handleSubmit">
           <label class="field">
@@ -180,22 +177,6 @@ function handleCancel() {
           </label>
 
           <template v-if="isAdmin">
-            <label class="field">
-              <span class="field-label">封面 URL <em class="field-optional">选填</em></span>
-              <span class="input-wrap">
-                <AppIcon name="globe" class="input-icon" />
-                <input
-                  v-model="form.cover"
-                  class="input"
-                  type="url"
-                  maxlength="512"
-                  placeholder="https://example.com/cover.jpg"
-                  :disabled="saving"
-                />
-              </span>
-              <span class="field-hint">留空时使用应用名称首字生成彩色占位封面</span>
-            </label>
-
             <label class="field">
               <span class="field-label">精选优先级 <em class="field-optional">大于 0 即设为精选</em></span>
               <div class="priority-row">

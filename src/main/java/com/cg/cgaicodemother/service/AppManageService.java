@@ -4,6 +4,7 @@ import cn.hutool.core.util.RandomUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.cg.cgaicodemother.common.PageResult;
 import com.cg.cgaicodemother.context.UserContext;
@@ -24,16 +25,24 @@ import com.cg.cgaicodemother.service.ai.AppCodeStorage;
 import com.cg.cgaicodemother.service.ai.AppDeployStorage;
 import com.cg.cgaicodemother.vo.AppFileVO;
 import com.cg.cgaicodemother.vo.AppInfoVO;
+import com.cg.cgaicodemother.vo.MyAppStatsVO;
 import com.cg.cgaicodemother.vo.PreviewVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -61,25 +70,37 @@ public class AppManageService {
     /** deployKey 长度 */
     private static final int DEPLOY_KEY_LENGTH = 6;
 
+    /** 封面图片大小上限 2MB（与头像一致） */
+    private static final long MAX_COVER_SIZE = 2L * 1024 * 1024;
+    /** 封面允许的图片扩展名 */
+    private static final Set<String> ALLOWED_COVER_EXT = Set.of("jpg", "jpeg", "png", "webp", "gif");
+    /** 封面本地访问 URL 前缀 */
+    private static final String COVER_URL_PREFIX = "/api/files/cover/";
+    /** 管理员角色 */
+    private static final String ROLE_ADMIN = "admin";
+
     private final AppMapper appMapper;
     private final UserMapper userMapper;
     private final AppCodeStorage appCodeStorage;
     private final ChatMessageService chatMessageService;
     private final AppDeployStorage appDeployStorage;
     private final String deployPublicBaseUrl;
+    private final String uploadDir;
 
     public AppManageService(AppMapper appMapper,
                             UserMapper userMapper,
                             AppCodeStorage appCodeStorage,
                             ChatMessageService chatMessageService,
                             AppDeployStorage appDeployStorage,
-                            @Value("${deploy.public-base-url:http://localhost:8090}") String deployPublicBaseUrl) {
+                            @Value("${deploy.public-base-url:http://localhost:8090}") String deployPublicBaseUrl,
+                            @Value("${app.upload.dir:./uploads}") String uploadDir) {
         this.appMapper = appMapper;
         this.userMapper = userMapper;
         this.appCodeStorage = appCodeStorage;
         this.chatMessageService = chatMessageService;
         this.appDeployStorage = appDeployStorage;
         this.deployPublicBaseUrl = deployPublicBaseUrl;
+        this.uploadDir = uploadDir;
     }
 
     // ==================== 用户端 ====================
@@ -124,6 +145,61 @@ public class AppManageService {
     }
 
     /**
+     * 上传应用封面（所有者本人或管理员）：≤2MB、扩展名白名单 + 图片魔数校验，UUID 重命名存储并回写 cover
+     *
+     * @return 可匿名访问的封面 URL（/api/files/cover/{uuid}.{ext}）
+     */
+    public String uploadCover(Long appId, MultipartFile file) {
+        App app = getAccessibleApp(appId);
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请选择要上传的封面图片");
+        }
+        if (file.getSize() > MAX_COVER_SIZE) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "封面图片不能超过 2MB");
+        }
+        String ext = extractExtension(file.getOriginalFilename());
+        if (ext == null || !ALLOWED_COVER_EXT.contains(ext)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "仅支持 jpg/jpeg/png/webp/gif 格式的图片");
+        }
+        try {
+            byte[] bytes = file.getBytes();
+            if (!isAllowedImageMagic(bytes)) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容不是有效的图片");
+            }
+            Path coverDir = resolveCoverDir();
+            Files.createDirectories(coverDir);
+            String filename = UUID.randomUUID().toString().replace("-", "") + "." + ext;
+            Files.write(coverDir.resolve(filename), bytes);
+
+            String coverUrl = COVER_URL_PREFIX + filename;
+            String oldCover = app.getCover();
+            appMapper.update(null, new LambdaUpdateWrapper<App>()
+                    .eq(App::getId, appId)
+                    .set(App::getCover, coverUrl)
+                    .set(App::getEditTime, LocalDateTime.now()));
+            deleteLocalCover(oldCover);
+            return coverUrl;
+        } catch (BusinessException e) {
+            throw e;
+        } catch (IOException e) {
+            log.error("保存封面文件失败, appId={}", appId, e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "封面保存失败，请稍后重试");
+        }
+    }
+
+    /**
+     * 移除应用封面，恢复为统一的小站插画占位封面（所有者本人或管理员）
+     */
+    public void removeCover(Long appId) {
+        App app = getAccessibleApp(appId);
+        appMapper.update(null, new LambdaUpdateWrapper<App>()
+                .eq(App::getId, appId)
+                .set(App::getCover, null)
+                .set(App::getEditTime, LocalDateTime.now()));
+        deleteLocalCover(app.getCover());
+    }
+
+    /**
      * 用户删除自己的应用（逻辑删除 + 置空 deployKey 释放唯一键 + 清理代码目录与对话记录）
      */
     public void deleteOwn(Long appId) {
@@ -159,18 +235,45 @@ public class AppManageService {
     }
 
     /**
-     * 分页查询自己的应用列表（appName 模糊匹配，每页 1~20 条，id 倒序）
+     * 分页查询自己的应用列表（appName 模糊匹配，deployed 可选按上线状态过滤，每页 1~20 条，id 倒序）
+     *
+     * @param deployed true-仅已上线（deployStatus=DEPLOYED）；false-仅未上线；null-全部
      */
-    public PageResult<AppInfoVO> listMine(String appName, long pageNum, long pageSize) {
+    public PageResult<AppInfoVO> listMine(String appName, Boolean deployed, long pageNum, long pageSize) {
         Long userId = requireLoginUserId();
         checkUserPage(pageNum, pageSize);
         LambdaQueryWrapper<App> qw = new LambdaQueryWrapper<App>()
                 .eq(App::getUserId, userId)
                 .eq(App::getDeleted, 0)
-                .like(StrUtil.isNotBlank(appName), App::getAppName, StrUtil.trim(appName))
-                .orderByDesc(App::getId);
+                .like(StrUtil.isNotBlank(appName), App::getAppName, StrUtil.trim(appName));
+        if (deployed != null) {
+            String deployedCode = DeployStatusEnum.DEPLOYED.getCode();
+            if (deployed) {
+                qw.eq(App::getDeployStatus, deployedCode);
+            } else {
+                qw.and(w -> w.ne(App::getDeployStatus, deployedCode).or().isNull(App::getDeployStatus));
+            }
+        }
+        qw.orderByDesc(App::getId);
         Page<App> page = appMapper.selectPage(new Page<>(pageNum, pageSize), qw);
         return toPageResult(page);
+    }
+
+    /**
+     * 我的作品统计（当前用户、未删除）：总数 / 已上线 / 未上线
+     */
+    public MyAppStatsVO myStats() {
+        Long userId = requireLoginUserId();
+        Long total = appMapper.selectCount(new LambdaQueryWrapper<App>()
+                .eq(App::getUserId, userId)
+                .eq(App::getDeleted, 0));
+        Long deployed = appMapper.selectCount(new LambdaQueryWrapper<App>()
+                .eq(App::getUserId, userId)
+                .eq(App::getDeleted, 0)
+                .eq(App::getDeployStatus, DeployStatusEnum.DEPLOYED.getCode()));
+        long totalCount = total == null ? 0L : total;
+        long deployedCount = deployed == null ? 0L : deployed;
+        return new MyAppStatsVO(totalCount, deployedCount, Math.max(0L, totalCount - deployedCount));
     }
 
     /**
@@ -215,7 +318,12 @@ public class AppManageService {
             app.setAppName(dto.getAppName());
         }
         if (dto.getCover() != null) {
-            app.setCover(dto.getCover().isEmpty() ? null : dto.getCover());
+            String oldCover = app.getCover();
+            String newCover = dto.getCover().isEmpty() ? null : dto.getCover();
+            app.setCover(newCover);
+            if (!Objects.equals(oldCover, newCover)) {
+                deleteLocalCover(oldCover);
+            }
         }
         if (dto.getPriority() != null) {
             // 需求第 11 项：设为精选的前提是应用已部署且可访问（取消精选 priority<=0 不校验）
@@ -277,6 +385,72 @@ public class AppManageService {
         return app;
     }
 
+    /** 封面读写权限：所有者本人或管理员；不存在/已删除 → 40400，非本人且非管理员 → 40300 */
+    private App getAccessibleApp(Long appId) {
+        Long userId = requireLoginUserId();
+        App app = appMapper.selectById(appId);
+        ThrowUtils.throwIf(app == null || isDeleted(app), ErrorCode.NOT_FOUND_ERROR, "应用不存在");
+        if (!userId.equals(app.getUserId()) && !ROLE_ADMIN.equals(UserContext.getUserRole())) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权操作该应用");
+        }
+        return app;
+    }
+
+    private Path resolveCoverDir() {
+        return Paths.get(uploadDir, "cover").toAbsolutePath().normalize();
+    }
+
+    /** 删除本地存储的旧封面文件（仅处理本地上传路径；失败静默，不影响主流程） */
+    private void deleteLocalCover(String coverUrl) {
+        if (coverUrl == null || !coverUrl.startsWith(COVER_URL_PREFIX)) {
+            return;
+        }
+        String filename = coverUrl.substring(COVER_URL_PREFIX.length());
+        if (filename.isBlank() || filename.contains("/") || filename.contains("\\") || filename.contains("..")) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(resolveCoverDir().resolve(filename));
+        } catch (Exception e) {
+            log.warn("清理旧封面文件失败: {}", coverUrl, e);
+        }
+    }
+
+    private static String extractExtension(String filename) {
+        if (StrUtil.isBlank(filename)) {
+            return null;
+        }
+        int dot = filename.lastIndexOf('.');
+        if (dot < 0 || dot == filename.length() - 1) {
+            return null;
+        }
+        return filename.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    /** 按文件头魔数判断是否为允许的图片类型（jpg/png/gif/webp） */
+    private static boolean isAllowedImageMagic(byte[] b) {
+        if (b == null || b.length < 12) {
+            return false;
+        }
+        // JPEG: FF D8 FF
+        if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) {
+            return true;
+        }
+        // PNG: 89 50 4E 47 0D 0A 1A 0A
+        if ((b[0] & 0xFF) == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47
+                && b[4] == 0x0D && b[5] == 0x0A && b[6] == 0x1A && b[7] == 0x0A) {
+            return true;
+        }
+        // GIF: GIF87a / GIF89a
+        if (b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8'
+                && (b[4] == '7' || b[4] == '9') && b[5] == 'a') {
+            return true;
+        }
+        // WEBP: RIFF....WEBP
+        return b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
+    }
+
     private static boolean isDeleted(App app) {
         return app.getDeleted() != null && app.getDeleted() == 1;
     }
@@ -301,6 +475,8 @@ public class AppManageService {
         } catch (Exception e) {
             log.warn("清理应用部署目录失败 appId={}: {}", app.getId(), e.getMessage());
         }
+        // 清理本地上传的封面图片（外部 URL 不处理，失败静默）
+        deleteLocalCover(app.getCover());
     }
 
     /** 实体 → VO：补充部署访问链接（仅已部署时由配置 + deployKey 运行时拼出，不入库）与创建者信息 */

@@ -9,14 +9,17 @@ const isWorkspace = computed(() => Boolean(route.meta.workspace))
 const isAuthPage = computed(
   () => route.name === 'login' || route.name === 'register',
 )
+const showHeader = computed(() =>
+  ['home', 'myWorks', 'adminApp', 'adminUser'].includes(String(route.name ?? '')),
+)
 const showFooter = computed(
-  () => !isWorkspace.value && !isAuthPage.value && route.name !== 'home',
+  () => !isWorkspace.value && !isAuthPage.value && route.name !== 'home' && route.name !== 'myWorks',
 )
 </script>
 
 <template>
   <div class="app-layout">
-    <GlobalHeader />
+    <GlobalHeader v-if="showHeader" />
     <main class="app-main" :class="{ 'is-workspace': isWorkspace }">
       <router-view />
     </main>

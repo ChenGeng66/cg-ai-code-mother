@@ -22,42 +22,19 @@ const { formatTime, modeText, deployText, deployClass } = useAppDisplay()
 const loading = ref(false)
 const records = ref<PlatformApp[]>([])
 const total = ref(0)
-const advanced = ref(false)
 
 const query = reactive({
-  id: '',
   appName: '',
-  userId: '',
-  codeGenType: '',
   deployStatus: '',
-  priority: '',
-  isDelete: '0' as string,
-  cover: '',
-  initPrompt: '',
-  deployKey: '',
   pageNum: 1,
   pageSize: 10,
 })
 
-function toNumber(value: string) {
-  const text = value.trim()
-  if (!text) return undefined
-  const num = Number(text)
-  return Number.isInteger(num) && num >= 0 ? num : undefined
-}
-
 function buildParams(): AppAdminQueryParams {
   return {
-    id: toNumber(query.id),
     appName: query.appName.trim() || undefined,
-    userId: toNumber(query.userId),
-    codeGenType: (query.codeGenType || undefined) as AppAdminQueryParams['codeGenType'],
     deployStatus: (query.deployStatus || undefined) as AppAdminQueryParams['deployStatus'],
-    priority: toNumber(query.priority),
-    isDelete: query.isDelete === '' ? undefined : Number(query.isDelete),
-    cover: query.cover.trim() || undefined,
-    initPrompt: query.initPrompt.trim() || undefined,
-    deployKey: query.deployKey.trim() || undefined,
+    isDelete: 0,
     pageNum: query.pageNum,
     pageSize: query.pageSize,
   }
@@ -82,16 +59,8 @@ function handleSearch() {
 }
 
 function handleReset() {
-  query.id = ''
   query.appName = ''
-  query.userId = ''
-  query.codeGenType = ''
   query.deployStatus = ''
-  query.priority = ''
-  query.isDelete = '0'
-  query.cover = ''
-  query.initPrompt = ''
-  query.deployKey = ''
   query.pageNum = 1
   void fetchApps()
 }
@@ -209,7 +178,7 @@ onMounted(fetchApps)
 </script>
 
 <template>
-  <div class="page-wide">
+  <div class="page-wide page-admin admin-app-page">
     <div class="page-head">
       <span class="head-badge honey"><AppIcon name="grid" /></span>
       <div class="page-head-text">
@@ -224,49 +193,19 @@ onMounted(fetchApps)
 
     <div class="filter-card sticker">
       <div class="filter-row">
-        <label class="mini-field w-id">
-          <span>应用 ID</span>
-          <input
-            v-model="query.id"
-            class="input"
-            type="text"
-            inputmode="numeric"
-            placeholder="如 3"
-            @keyup.enter="handleSearch"
-          />
-        </label>
         <label class="mini-field grow">
           <span>应用名称</span>
           <input
             v-model="query.appName"
             class="input"
             type="text"
-            placeholder="应用名称（精确匹配）"
+            placeholder="输入应用名称搜索"
             @keyup.enter="handleSearch"
           />
         </label>
-        <label class="mini-field w-id">
-          <span>所有者 ID</span>
-          <input
-            v-model="query.userId"
-            class="input"
-            type="text"
-            inputmode="numeric"
-            placeholder="如 1"
-            @keyup.enter="handleSearch"
-          />
-        </label>
-        <label class="mini-field w-sm">
-          <span>生成模式</span>
-          <select v-model="query.codeGenType" class="input select">
-            <option value="">全部</option>
-            <option value="single">单文件</option>
-            <option value="multi">多文件</option>
-          </select>
-        </label>
-        <label class="mini-field w-sm">
+        <label class="mini-field w-deploy">
           <span>部署状态</span>
-          <select v-model="query.deployStatus" class="input select">
+          <select v-model="query.deployStatus" class="input select" @change="handleSearch">
             <option value="">全部</option>
             <option value="NOT_DEPLOYED">未部署</option>
             <option value="DEPLOYING">部署中</option>
@@ -279,49 +218,6 @@ onMounted(fetchApps)
             <AppIcon name="search" />查询
           </button>
           <button type="button" class="btn btn-ghost btn-sm" @click="handleReset">重置</button>
-          <button
-            type="button"
-            class="btn btn-text btn-sm"
-            :class="{ open: advanced }"
-            @click="advanced = !advanced"
-          >
-            高级筛选<AppIcon name="plus" />
-          </button>
-        </div>
-      </div>
-
-      <div v-if="advanced" class="filter-advanced">
-        <div class="advanced-grid">
-          <label class="mini-field">
-            <span>封面 URL</span>
-            <input v-model="query.cover" class="input" type="text" placeholder="精确匹配封面地址" />
-          </label>
-          <label class="mini-field">
-            <span>初始提示词</span>
-            <input v-model="query.initPrompt" class="input" type="text" placeholder="精确匹配初始提示词" />
-          </label>
-          <label class="mini-field">
-            <span>部署标识</span>
-            <input v-model="query.deployKey" class="input" type="text" placeholder="精确匹配 deployKey" />
-          </label>
-          <label class="mini-field">
-            <span>优先级</span>
-            <input
-              v-model="query.priority"
-              class="input"
-              type="text"
-              inputmode="numeric"
-              placeholder="精确匹配优先级"
-            />
-          </label>
-          <label class="mini-field">
-            <span>删除状态</span>
-            <select v-model="query.isDelete" class="input select">
-              <option value="0">未删除</option>
-              <option value="1">已删除</option>
-              <option value="">全部状态</option>
-            </select>
-          </label>
         </div>
       </div>
     </div>
@@ -368,12 +264,7 @@ onMounted(fetchApps)
               <td><span class="id-num">{{ record.id }}</span></td>
               <td>
                 <div class="app-cell">
-                  <AppCover
-                    variant="table"
-                    :name="record.appName"
-                    :cover="record.cover"
-                    :seed="record.id"
-                  />
+                  <AppCover variant="table" :name="record.appName" :cover="record.cover" />
                   <div>
                     <button type="button" class="table-name" @click="handleDetail(record.id)">
                       {{ record.appName }}
@@ -502,4 +393,34 @@ onMounted(fetchApps)
 .btn-text .ic {
   transition: transform 0.2s;
 }
+
+/* 放大管理页：加宽容器内的标题、筛选与表格，整体不显小 */
+.admin-app-page .page-head { gap: 16px; margin-bottom: 26px; }
+.admin-app-page .page-title { font-size: 40px; }
+.admin-app-page .page-sub { font-size: 14.5px; }
+.admin-app-page .filter-card { margin-bottom: 20px; padding: 18px 20px 16px; border-radius: 26px; }
+.admin-app-page .filter-row { gap: 12px; }
+.admin-app-page .mini-field { gap: 6px; font-size: 12.5px; }
+.admin-app-page .mini-field .input { padding: 11px 16px; border-radius: 14px; font-size: 14.5px; }
+.admin-app-page .mini-field.w-deploy { width: 190px; }
+.admin-app-page .table-card { padding: 16px 16px 14px; border-radius: 28px; }
+.admin-app-page .apps-table { font-size: 13.5px; }
+.admin-app-page .apps-table thead th { padding: 10px 12px; font-size: 12.5px; }
+.admin-app-page .apps-table td { padding: 12px; }
+.admin-app-page .apps-table .id-num { min-width: 34px; height: 34px; font-size: 14.5px; }
+.admin-app-page .apps-table .table-name { font-size: 17px; }
+.admin-app-page .apps-table :deep(.table-cover) { width: 60px; height: 46px; border-radius: 12px; }
+.admin-app-page .apps-table .table-tags { gap: 6px; margin-top: 3px; }
+.admin-app-page .apps-table .mini-featured,
+.admin-app-page .apps-table .mini-muted { font-size: 11.5px; }
+.admin-app-page .apps-table .type-pill { padding: 4px 12px; font-size: 12.5px; }
+.admin-app-page .apps-table .owner-chip { padding: 4px 11px; font-size: 12.5px; }
+.admin-app-page .apps-table .status-tag.sm { padding: 4px 11px; font-size: 12.5px; }
+.admin-app-page .apps-table .prio-stars svg { width: 16px; height: 16px; }
+.admin-app-page .apps-table .time-cell { font-size: 13px; }
+.admin-app-page .apps-table .row-actions { gap: 6px; }
+.admin-app-page .apps-table .act-btn { width: 34px; height: 34px; }
+.admin-app-page .apps-table .act-btn svg { width: 16px; height: 16px; }
+.admin-app-page .table-foot { padding: 12px 6px 4px; }
+.admin-app-page .table-foot .table-total { font-size: 12.5px; }
 </style>

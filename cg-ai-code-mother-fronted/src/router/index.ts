@@ -26,6 +26,12 @@ const router = createRouter({
     { path: '/app/generate', redirect: '/' },
     { path: '/app/list', redirect: '/' },
     {
+      path: '/my-works',
+      name: 'myWorks',
+      component: () => import('@/views/MyWorksView.vue'),
+      meta: { title: '我的作品', requiresAuth: true },
+    },
+    {
       path: '/app/chat/:id',
       name: 'appChat',
       component: () => import('@/views/AppChatView.vue'),
@@ -35,7 +41,7 @@ const router = createRouter({
       path: '/app/platform/:id',
       name: 'platformAppDetail',
       component: () => import('@/views/PlatformAppDetailView.vue'),
-      meta: { title: '应用详情', requiresAuth: true },
+      meta: { title: '应用详情', requiresAuth: true, workspace: true },
     },
     {
       path: '/app/edit/:id',
@@ -51,9 +57,7 @@ const router = createRouter({
     },
     {
       path: '/about',
-      name: 'about',
-      component: () => import('@/views/AboutView.vue'),
-      meta: { title: '关于' },
+      redirect: '/',
     },
     {
       path: '/about/design',

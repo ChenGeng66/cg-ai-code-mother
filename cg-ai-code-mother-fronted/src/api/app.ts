@@ -12,6 +12,7 @@ import type {
   CreateAppPayload,
   DeployVO,
   GenerateMode,
+  MyAppStats,
   PlatformApp,
   SseCode,
   SseError,
@@ -140,11 +141,21 @@ export function createPlatformAppApi(payload: CreateAppPayload) {
   return http.post<PlatformApp>('/app/manage/create', payload)
 }
 
-/** 我的应用列表（平台化） */
-export function listMineApi(appName: string | undefined, pageNum = 1, pageSize = 10) {
+/** 我的应用列表（平台化；deployed=true 仅已上线 / false 仅未上线 / 不传全部） */
+export function listMineApi(
+  appName: string | undefined,
+  pageNum = 1,
+  pageSize = 10,
+  deployed?: boolean,
+) {
   return http.get<PageResult<PlatformApp>>('/app/manage/list', {
-    params: { appName, pageNum, pageSize },
+    params: { appName, pageNum, pageSize, deployed },
   })
+}
+
+/** 我的作品统计（总数 / 已上线 / 未上线） */
+export function getMyAppStatsApi() {
+  return http.get<MyAppStats>('/app/manage/stats')
 }
 
 /** 精选应用列表 */
@@ -162,6 +173,18 @@ export function getPlatformAppApi(appId: number) {
 /** 修改自己的应用（目前仅支持修改应用名称） */
 export function updatePlatformAppApi(appId: number, payload: AppUpdatePayload) {
   return http.post<boolean>(`/app/manage/update/${appId}`, payload)
+}
+
+/** 上传应用封面（所有者或管理员；jpg/jpeg/png/webp/gif，≤2MB），返回封面 URL */
+export function uploadAppCoverApi(appId: number, file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return http.post<string>(`/app/manage/${appId}/cover`, formData)
+}
+
+/** 移除应用封面，恢复统一的小站插画封面（所有者或管理员） */
+export function removeAppCoverApi(appId: number) {
+  return http.post<boolean>(`/app/manage/${appId}/cover/remove`)
 }
 
 /** 删除自己的应用 */
