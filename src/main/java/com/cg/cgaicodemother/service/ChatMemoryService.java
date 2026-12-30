@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cg.cgaicodemother.entity.ChatMessage;
 import com.cg.cgaicodemother.enums.ChatMessageStatusEnum;
 import com.cg.cgaicodemother.mapper.ChatMessageMapper;
+import com.cg.cgaicodemother.service.visual.VisualSelectionPromptBuilder;
+import com.cg.cgaicodemother.utils.VisualSelectionJsonUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -88,7 +90,7 @@ public class ChatMemoryService {
                 // 脏数据（缺同轮 user）：跳过，不纳入记忆
                 continue;
             }
-            String userText = safeContent(user.getContent());
+            String userText = withSelectionSuffix(user);
             String aiText = safeContent(assistant.getContent());
             int roundChars = userText.length() + aiText.length();
             if (!roundsNewestFirst.isEmpty() && totalChars + roundChars > maxChars) {
@@ -113,6 +115,17 @@ public class ChatMemoryService {
             sb.append("第 ").append(no).append(" 轮 AI：").append(round.aiText());
         }
         return sb.toString();
+    }
+
+    /** 用户原文：带选中元素摘要时追加短标签，帮助后续轮次理解上一轮改的是哪个元素 */
+    private static String withSelectionSuffix(ChatMessage user) {
+        String text = safeContent(user.getContent());
+        String label = VisualSelectionPromptBuilder.shortLabel(
+                VisualSelectionJsonUtils.parse(user.getVisualSelection()));
+        if (label == null || label.isEmpty()) {
+            return text;
+        }
+        return text + "（选中页面元素：" + label + "）";
     }
 
     private static String safeContent(String content) {

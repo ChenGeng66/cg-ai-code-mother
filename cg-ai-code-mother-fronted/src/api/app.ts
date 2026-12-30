@@ -25,6 +25,7 @@ import type {
   SseStatus,
   SseText,
   SseTool,
+  VisualSelection,
 } from '@/types/app'
 
 /** 普通 CRUD 接口 */
@@ -205,9 +206,11 @@ export function deletePlatformAppApi(appId: number) {
   return http.post<boolean>(`/app/manage/delete/${appId}`)
 }
 
-/** 平台化应用预览（内联 HTML） */
-export function getPlatformPreviewApi(appId: number) {
-  return http.get<{ html: string }>(`/app/manage/${appId}/preview`)
+/** 平台化应用预览（内联 HTML）；visualEdit=true 时后端注入选择脚本（仅工作台使用） */
+export function getPlatformPreviewApi(appId: number, visualEdit = false) {
+  return http.get<{ html: string }>(`/app/manage/${appId}/preview`, {
+    params: visualEdit ? { visualEdit: 1 } : undefined,
+  })
 }
 
 /** 平台化应用源码 */
@@ -230,10 +233,17 @@ export function getMessagesApi(appId: number, lastId?: number, size = 10) {
 
 /**
  * 统一对话生成（SSE 流式，首次/继续合一）。
- * 前端只传 appId + message，不判断首次/继续。
+ * 前端只传 appId + message，不判断首次/继续；可视化修改时附带选中元素摘要。
  */
-export function chatToGenCodeApi(appId: number, message: string, handlers: GenerateHandlers) {
-  return streamGenerate('/app/chat/gen-code', { appId, message }, handlers)
+export function chatToGenCodeApi(
+  appId: number,
+  message: string,
+  handlers: GenerateHandlers,
+  visualSelection?: VisualSelection | null,
+) {
+  const body: Record<string, unknown> = { appId, message }
+  if (visualSelection) body.visualSelection = visualSelection
+  return streamGenerate('/app/chat/gen-code', body, handlers)
 }
 
 /* ========== 应用部署（/app/deploy） ========== */

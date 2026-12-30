@@ -4,6 +4,7 @@ import com.cg.cgaicodemother.entity.App;
 import com.cg.cgaicodemother.enums.AppGenerationTypeEnum;
 import com.cg.cgaicodemother.enums.BuildStatusEnum;
 import com.cg.cgaicodemother.mapper.AppMapper;
+import com.cg.cgaicodemother.service.visual.VisualEditHtmlInjector;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -73,6 +74,7 @@ public class PreviewHttpServer {
     private final AppMapper appMapper;
     private final PreviewTokenService previewTokenService;
     private final AppBuildStorage appBuildStorage;
+    private final VisualEditHtmlInjector visualEditHtmlInjector;
 
     private HttpServer httpServer;
     private ExecutorService executor;
@@ -81,12 +83,14 @@ public class PreviewHttpServer {
                              @Value("${preview.port:8125}") int port,
                              AppMapper appMapper,
                              PreviewTokenService previewTokenService,
-                             AppBuildStorage appBuildStorage) {
+                             AppBuildStorage appBuildStorage,
+                             VisualEditHtmlInjector visualEditHtmlInjector) {
         this.enabled = enabled;
         this.port = port;
         this.appMapper = appMapper;
         this.previewTokenService = previewTokenService;
         this.appBuildStorage = appBuildStorage;
+        this.visualEditHtmlInjector = visualEditHtmlInjector;
     }
 
     @PostConstruct
@@ -204,10 +208,35 @@ public class PreviewHttpServer {
             }
             long size = Files.size(file);
             Headers headers = exchange.getResponseHeaders();
-            headers.set("Content-Type", contentType(rel));
+            String contentType = contentType(rel);
+            headers.set("Content-Type", contentType);
             headers.set("Cache-Control", cacheControl(rel));
             headers.set("X-Content-Type-Options", "nosniff");
             headers.set("Referrer-Policy", "no-referrer");
+
+            // HTML 响应：在内存中注入可视化编辑选择脚本（展示层注入；dist / 部署产物不动）
+            if (contentType.startsWith("text/html") && size <= VisualEditHtmlInjector.MAX_INJECT_BYTES) {
+                byte[] original = Files.readAllBytes(file);
+                byte[] body;
+                try {
+                    String injected = visualEditHtmlInjector.inject(new String(original, StandardCharsets.UTF_8));
+                    body = injected.getBytes(StandardCharsets.UTF_8);
+                } catch (Exception e) {
+                    log.warn("预览 HTML 注入选择脚本失败，返回原始内容 appId={}: {}", appId, e.getMessage());
+                    body = original;
+                }
+                if (head) {
+                    headers.set("Content-Length", String.valueOf(body.length));
+                    exchange.sendResponseHeaders(200, -1);
+                    return;
+                }
+                exchange.sendResponseHeaders(200, body.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(body);
+                }
+                return;
+            }
+
             if (head) {
                 headers.set("Content-Length", String.valueOf(size));
                 exchange.sendResponseHeaders(200, -1);

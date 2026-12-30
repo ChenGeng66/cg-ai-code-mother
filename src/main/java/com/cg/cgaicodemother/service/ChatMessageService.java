@@ -56,10 +56,21 @@ public class ChatMessageService {
      */
     @Transactional(rollbackFor = Exception.class)
     public TurnMessages startTurn(Long appId, String requirement) {
+        return startTurn(appId, requirement, null);
+    }
+
+    /**
+     * 受理一轮对话（带选中元素摘要）：同事务写入 user + assistant(GENERATING 占位)。
+     *
+     * @param visualSelectionJson user 消息的选中元素摘要 JSON（普通文字修改传 null）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public TurnMessages startTurn(Long appId, String requirement, String visualSelectionJson) {
         ChatMessage user = new ChatMessage();
         user.setAppId(appId);
         user.setRole(ROLE_USER);
         user.setContent(requirement == null ? "" : requirement);
+        user.setVisualSelection(visualSelectionJson);
         user.setStatus(ChatMessageStatusEnum.SUCCESS.getCode());
         chatMessageMapper.insert(user);
 

@@ -4,10 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
 import AppIcon from '@/components/AppIcon.vue'
 import AppEditModal from '@/components/AppEditModal.vue'
+import VisualSelectionChip from '@/components/VisualSelectionChip.vue'
+import VisualSelectionBadge from '@/components/VisualSelectionBadge.vue'
 import mascotAvatar from '@/assets/mascot-avatar.jpg'
 import { useAppDisplay } from '@/composables/useAppDisplay'
 import { highlightCode, codeKind } from '@/composables/useCodeHighlight'
 import { burstAt } from '@/composables/useConfetti'
+import { useVisualSelection } from '@/composables/useVisualSelection'
 import { useUserStore } from '@/stores/user'
 import {
   chatToGenCodeApi,
@@ -29,6 +32,7 @@ import type {
   PlatformApp,
   SseCode,
   SseStatus,
+  VisualSelection,
 } from '@/types/app'
 
 const route = useRoute()
@@ -81,6 +85,66 @@ const streamCodeLength = computed(() =>
 )
 const hasPreview = computed(() => Boolean(previewHtml.value) && !generating.value)
 
+/* ==================== 右侧页签：预览 / 源码 ==================== */
+type RightTab = 'preview' | 'source'
+const rightTab = ref<RightTab>('preview')
+const rightTabs: { key: RightTab; label: string }[] = [
+  { key: 'preview', label: '预览' },
+  { key: 'source', label: '源码' },
+]
+/** 生成中自动切到源码页签后，生成完成且预览就绪时自动切回预览 */
+const autoPreviewReturn = ref(false)
+/** 当前正在逐字到达的文件（页签 / 步骤卡片上的 loading 标记） */
+const streamingFile = ref('')
+const activeSourceName = computed(() => activeFile.value || fileNames.value[0] || '')
+const activeLineCount = computed(() => (activeCode.value ? activeCode.value.split('\n').length : 0))
+
+function switchRightTab(tab: RightTab) {
+  rightTab.value = tab
+  // 用户手动切到源码：生成结束后不再强制切回预览
+  if (tab === 'source') autoPreviewReturn.value = false
+}
+
+/* ==================== 可视化修改：选择页面元素（方案 21） ==================== */
+const previewFrame = ref<HTMLIFrameElement | null>(null)
+const canSelectElement = computed(
+  () => hasPreview.value && !generating.value && !previewLoading.value && loaded.value,
+)
+const selectHint = computed(() => {
+  if (!canSelectElement.value) {
+    if (generating.value) return '正在生成中，请稍候'
+    if (previewLoading.value) return '预览加载中，请稍候'
+    return '生成完成后可选择页面元素'
+  }
+  if (!agentReady.value) return '当前预览暂不支持选择元素，请刷新预览后重试'
+  if (selectingElement.value) return '点击右侧预览中的元素进行选择（按 Esc 取消）'
+  if (selectedElement.value) return '可直接点击预览中的其他元素替换；按 Esc 或点 × 清除'
+  return '在右侧预览中点选要修改的页面元素'
+})
+
+const {
+  selecting: selectingElement,
+  selected: selectedElement,
+  agentReady,
+  onFrameLoad,
+  toggleSelecting,
+  reselect: reselectElement,
+  clearSelection,
+  restoreSelection,
+  resetForPreview,
+} = useVisualSelection({
+  iframeRef: previewFrame,
+  getTargetOrigin: () => '*',
+  canOperate: canSelectElement,
+  onInvalidated: (reason) => {
+    message.info(
+      reason === 'route-change'
+        ? '页面已切换，请重新选择要修改的元素'
+        : '已选元素已不存在，请重新选择',
+    )
+  },
+})
+
 const meChar = computed(() => {
   const name = userStore.user?.userName || userStore.user?.userAccount || '我'
   return name.slice(0, 1).toUpperCase()
@@ -107,6 +171,12 @@ function fileKind(name: string) {
   if (name.endsWith('.js')) return 'js'
   if (name.endsWith('.html') || name.endsWith('.htm')) return 'html'
   return 'other'
+}
+
+/** 第一条 AI 回复视为「创建」，之后的修改视为「更新」 */
+function genActionOf(msg: ChatMessage) {
+  const firstAssistant = messages.value.find((item) => item.role === 'assistant')
+  return firstAssistant === msg ? '创建' : '更新'
 }
 
 function showCodeCard(msg: ChatMessage) {
@@ -212,12 +282,41 @@ function resetCodeStream() {
   genFiles.value = {}
   activeFile.value = ''
   codeAutoFollow.value = true
+  streamingFile.value = ''
 }
 
 function selectFile(name: string) {
   activeFile.value = name
   codeAutoFollow.value = true
   scrollCodeToBottom()
+}
+
+/** 聊天区步骤卡片点击：跳到右侧源码页签查看对应文件 */
+function focusSource(name: string) {
+  autoPreviewReturn.value = false
+  rightTab.value = 'source'
+  selectFile(name)
+}
+
+async function copyActiveCode() {
+  if (!activeCode.value) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(activeCode.value)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = activeCode.value
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      document.body.removeChild(textarea)
+    }
+    message.success('代码已复制')
+  } catch {
+    message.warning('复制失败，请手动选中代码复制')
+  }
 }
 
 const deployStatus = ref<DeployStatus>('NOT_DEPLOYED')
@@ -419,13 +518,14 @@ function scrollMessages(force = false) {
   })
 }
 
-function pushUserMessage(text: string, id: number) {
+function pushUserMessage(text: string, id: number, selection?: VisualSelection | null) {
   messages.value.push({
     id,
     appId,
     role: 'user',
     content: text,
     status: 'SUCCESS',
+    visualSelection: selection ?? null,
     createTime: new Date().toISOString(),
   })
 }
@@ -454,9 +554,15 @@ function onComposerKeydown(event: KeyboardEvent) {
 }
 
 async function send(text = input.value.trim(), automatic = false) {
+  const selectionSnapshot = automatic ? null : selectedElement.value
   if (!automatic && !text) {
     triggerComposerShake()
-    message.warning('先告诉 LULU 你想怎么改吧')
+    if (selectionSnapshot) {
+      message.warning('请描述要如何修改这个元素')
+      nextTick(() => document.getElementById('chatInput')?.focus())
+    } else {
+      message.warning('先告诉 LULU 你想怎么改吧')
+    }
     return
   }
   if (generating.value || !loaded.value) return
@@ -465,11 +571,14 @@ async function send(text = input.value.trim(), automatic = false) {
   genFailed.value = false
   stageText.value = 'AI 正在理解需求并生成代码'
   resetCodeStream()
+  autoPreviewReturn.value = false
   previewHtml.value = ''
+  resetForPreview()
   chatAutoFollow.value = true
+  let autoFollowedSource = false
   const tempUserId = -Date.now()
   const tempAssistantId = tempUserId - 1
-  pushUserMessage(text, tempUserId)
+  pushUserMessage(text, tempUserId, selectionSnapshot)
   upsertAssistantMessage(stageText.value, tempAssistantId)
   if (!automatic) input.value = ''
   scrollMessages(true)
@@ -485,6 +594,13 @@ async function send(text = input.value.trim(), automatic = false) {
     onCode: (code: SseCode) => {
       if (!code.path) return
       if (!activeFile.value) activeFile.value = code.path
+      streamingFile.value = code.path
+      // 首次收到代码时自动切到源码页签实时展示（用户本来就在预览页时才会切）
+      if (!autoFollowedSource && rightTab.value === 'preview') {
+        autoFollowedSource = true
+        rightTab.value = 'source'
+        autoPreviewReturn.value = true
+      }
       // 先写入非响应式缓冲区，按帧合并后再更新界面，避免高频重渲染卡死页面
       codeBuffer[code.path] = (codeBuffer[code.path] || '') + code.text
       scheduleCodeFlush()
@@ -520,6 +636,7 @@ async function send(text = input.value.trim(), automatic = false) {
       }
     },
     onError: (error) => {
+      autoPreviewReturn.value = false
       if (
         typeof error.assistantMessageId === 'number' &&
         typeof error.userMessageId === 'number'
@@ -541,6 +658,7 @@ async function send(text = input.value.trim(), automatic = false) {
           (item) => item.id !== tempUserId && item.id !== tempAssistantId,
         )
         if (!automatic) input.value = text
+        if (selectionSnapshot) restoreSelection(selectionSnapshot)
         scrollMessages(true)
         message.error(`生成失败（${error.code}）：${error.message}`)
       }
@@ -549,9 +667,15 @@ async function send(text = input.value.trim(), automatic = false) {
       cancelCodeFlush()
       flushCodeBuffer()
       generating.value = false
+      streamingFile.value = ''
+      // 生成过程中自动切到源码页签：完成后预览已就绪则自动切回预览
+      if (autoPreviewReturn.value) {
+        autoPreviewReturn.value = false
+        if (previewHtml.value) rightTab.value = 'preview'
+      }
       scrollMessages()
     },
-  })
+  }, selectionSnapshot)
 }
 
 async function loadSourceFiles() {
@@ -573,11 +697,14 @@ async function loadPreview() {
   if (!app.value || app.value.generated !== 1) return
   previewLoading.value = true
   try {
-    const preview = await getPlatformPreviewApi(appId)
+    // visualEdit=true：后端在返回的 HTML 副本末尾注入选择脚本（落盘源码不变）
+    const preview = await getPlatformPreviewApi(appId, true)
     previewHtml.value = preview.html
     previewKey.value += 1
+    resetForPreview()
   } catch {
     previewHtml.value = ''
+    resetForPreview()
   } finally {
     previewLoading.value = false
   }
@@ -585,6 +712,7 @@ async function loadPreview() {
 
 function refreshPreview() {
   previewKey.value += 1
+  resetForPreview()
   message.success('预览已刷新')
 }
 
@@ -897,6 +1025,7 @@ function onAppSaved(updated: PlatformApp) {
             <div v-if="msg.role === 'user'" class="msg-row user">
               <div class="bubble bubble-user">
                 <span class="bubble-label">{{ userBubbleLabel(msg) }}</span>{{ msg.content }}
+                <VisualSelectionBadge v-if="msg.visualSelection" :selection="msg.visualSelection" />
               </div>
               <div class="avatar avatar-me">{{ meChar }}</div>
             </div>
@@ -925,31 +1054,46 @@ function onAppSaved(updated: PlatformApp) {
                     }}
                   </template>
                 </div>
-                <div v-if="showCodeCard(msg)" class="code-card">
-                  <div class="code-head">
-                    <div class="code-tabs">
-                      <span v-if="!fileNames.length" class="code-tab active">等待生成代码…</span>
-                      <button
-                        v-for="name in fileNames"
-                        :key="name"
-                        type="button"
-                        class="code-tab"
-                        :class="{ active: (activeFile || fileNames[0]) === name }"
-                        @click="selectFile(name)"
-                      >
-                        <i class="ft" :class="fileKind(name)"></i>{{ name }}
-                      </button>
-                    </div>
-                    <span class="code-state" :class="{ done: !generating }">
-                      <template v-if="generating">
-                        <span class="mini-spinner"></span>逐字生成中 · {{ formatCount(streamCodeLength) }} 字符
-                      </template>
-                      <template v-else>
-                        <AppIcon name="check" />生成完成 · {{ formatCount(streamCodeLength) }} 字符
-                      </template>
+                <!-- 代码生成步骤卡片：不再在气泡里铺整段代码，点击卡片到右侧「源码」查看（带行号） -->
+                <div v-if="showCodeCard(msg)" class="code-steps">
+                  <div v-if="generating && !fileNames.length" class="step-card running">
+                    <span class="step-ic"><AppIcon name="code" /></span>
+                    <span class="step-body">
+                      <span class="step-title">正在构思页面结构…</span>
+                      <span class="step-path">{{ stageText }}</span>
                     </span>
+                    <span class="mini-spinner step-spin"></span>
                   </div>
-                  <pre id="stream-code-box" class="code-body" @scroll.passive="onCodeScroll"><code v-html="highlightedCode"></code><span v-if="generating" class="code-caret"></span></pre>
+                  <template v-else>
+                    <button
+                      v-for="(name, idx) in fileNames"
+                      :key="name"
+                      type="button"
+                      class="step-card"
+                      :class="{ running: generating && streamingFile === name }"
+                      :title="`在右侧查看 ${name}`"
+                      @click="focusSource(name)"
+                    >
+                      <span class="step-no">STEP {{ idx + 1 }}</span>
+                      <span class="step-ic"><AppIcon name="code" /></span>
+                      <span class="step-body">
+                        <span class="step-title">{{ genActionOf(msg) }} {{ name }}</span>
+                        <span class="step-path">
+                          <template v-if="generating && streamingFile === name">
+                            逐字生成中 · {{ formatCount((codeFiles[name] || '').length) }} 字符
+                          </template>
+                          <template v-else>
+                            {{ formatCount((codeFiles[name] || '').length) }} 字符 · 点击在右侧查看
+                          </template>
+                        </span>
+                      </span>
+                      <span
+                        v-if="generating && streamingFile === name"
+                        class="mini-spinner step-spin"
+                      ></span>
+                      <AppIcon v-else name="arrow-r" class="step-go" />
+                    </button>
+                  </template>
                 </div>
               </div>
             </div>
@@ -961,6 +1105,13 @@ function onAppSaved(updated: PlatformApp) {
             <AppIcon name="info" /><span>{{ errorText }}</span>
           </div>
           <div class="composer sticker" :class="{ shake: composerShake }">
+            <VisualSelectionChip
+              v-if="selectedElement"
+              :selection="selectedElement"
+              class="ve-chip-inline"
+              @clear="clearSelection()"
+              @reselect="reselectElement"
+            />
             <label class="sr-only" for="chatInput">描述你想创建或优化的网站</label>
             <textarea
               id="chatInput"
@@ -994,47 +1145,170 @@ function onAppSaved(updated: PlatformApp) {
         </div>
       </section>
 
-      <!-- 右：实时预览 -->
+      <!-- 右：预览 / 源码 -->
       <section class="preview-panel">
+        <div class="wb-tabs" role="tablist" aria-label="应用产物视图">
+          <button
+            v-for="tab in rightTabs"
+            :key="tab.key"
+            type="button"
+            role="tab"
+            class="wb-tab"
+            :class="{ active: rightTab === tab.key }"
+            :aria-selected="rightTab === tab.key"
+            @click="switchRightTab(tab.key)"
+          >
+            {{ tab.label }}
+            <span v-if="tab.key === 'source' && fileNames.length" class="wb-tab-count">
+              {{ fileNames.length }}
+            </span>
+          </button>
+        </div>
         <div class="browser sticker">
           <div class="browser-bar">
             <div class="browser-dots"><i></i><i></i><i></i></div>
             <div class="address-pill">
               <AppIcon name="lock" />
-              {{ hasPreview ? 'your-app.preview / 实时预览' : '等待网站生成…' }}
+              {{
+                rightTab === 'source'
+                  ? activeSourceName
+                    ? `源码 / ${activeSourceName}`
+                    : '源码 / 等待生成代码…'
+                  : hasPreview
+                    ? 'your-app.preview / 实时预览'
+                    : '等待网站生成…'
+              }}
             </div>
-            <button
-              type="button"
-              class="browser-refresh"
-              :disabled="!hasPreview"
-              aria-label="刷新预览"
-              @click="refreshPreview"
-            >
-              <AppIcon name="refresh" />
-            </button>
+            <template v-if="rightTab === 'preview'">
+              <button
+                type="button"
+                class="ve-toggle"
+                :class="{ active: selectingElement }"
+                :disabled="!canSelectElement || !agentReady"
+                :title="selectHint"
+                @click="toggleSelecting"
+              >
+                <AppIcon name="magic" />
+                <span>{{ selectingElement ? '选择中…' : selectedElement ? '重选元素' : '选择元素' }}</span>
+              </button>
+              <button
+                type="button"
+                class="browser-refresh"
+                :disabled="!hasPreview"
+                aria-label="刷新预览"
+                @click="refreshPreview"
+              >
+                <AppIcon name="refresh" />
+              </button>
+            </template>
           </div>
-          <div class="browser-body" :class="{ 'has-frame': hasPreview }">
-            <div v-if="previewLoading" class="preview-loading">
-              <span class="mini-spinner"></span>正在加载预览…
-            </div>
-            <iframe
-              v-if="hasPreview"
-              :key="previewKey"
-              class="preview-frame"
-              :srcdoc="previewHtml"
-              sandbox="allow-scripts"
-              title="生成的网站预览"
-            />
-            <div v-else class="preview-placeholder">
-              <div class="preview-illustration">
-                <div class="illustration-browser">
-                  <span></span><span></span><span></span>
-                  <div><i></i><i></i><i></i></div>
-                </div>
-                <div class="illustration-spark"><AppIcon name="spark" /></div>
+          <div
+            class="browser-body"
+            :class="{
+              'has-frame': hasPreview && rightTab === 'preview',
+              'has-source': rightTab === 'source',
+            }"
+          >
+            <template v-if="rightTab === 'preview'">
+              <div v-if="previewLoading" class="preview-loading">
+                <span class="mini-spinner"></span>正在加载预览…
               </div>
-              <h3>{{ generating ? '正在为你搭建网站' : '生成的网站会显示在这里' }}</h3>
-              <p>{{ generating ? stageText : '完成对话生成后，即可查看完整的网页效果' }}</p>
+              <iframe
+                v-if="hasPreview"
+                :key="previewKey"
+                ref="previewFrame"
+                class="preview-frame"
+                :srcdoc="previewHtml"
+                sandbox="allow-scripts"
+                title="生成的网站预览"
+                @load="onFrameLoad"
+              />
+              <div v-else class="preview-placeholder">
+                <div class="preview-illustration">
+                  <div class="illustration-browser">
+                    <span></span><span></span><span></span>
+                    <div><i></i><i></i><i></i></div>
+                  </div>
+                  <div class="illustration-spark"><AppIcon name="spark" /></div>
+                </div>
+                <h3>{{ generating ? '正在为你搭建网站' : '生成的网站会显示在这里' }}</h3>
+                <p>{{ generating ? stageText : '完成对话生成后，即可查看完整的网页效果' }}</p>
+              </div>
+            </template>
+            <!-- 源码：文件 Tab 栏 + 行号代码（生成中实时逐字展示） -->
+            <div v-else class="wb-source">
+              <div class="code-tabs" role="tablist" aria-label="应用代码文件">
+                <div class="code-tab-scroll">
+                  <button
+                    v-for="name in fileNames"
+                    :key="name"
+                    type="button"
+                    role="tab"
+                    class="code-tab"
+                    :class="{ active: activeSourceName === name }"
+                    :aria-selected="activeSourceName === name"
+                    :title="name"
+                    @click="selectFile(name)"
+                  >
+                    <i class="ft-ic" :class="fileKind(name)"></i>
+                    <span class="code-tab-name">{{ name }}</span>
+                    <span
+                      v-if="generating && streamingFile === name"
+                      class="mini-spinner code-tab-spin"
+                    ></span>
+                  </button>
+                  <span v-if="!fileNames.length" class="code-tab-empty">等待生成代码…</span>
+                </div>
+              </div>
+              <div class="source-view">
+                <div class="source-head">
+                  <span class="source-path" :title="activeSourceName">
+                    {{ activeSourceName || '未选择文件' }}
+                  </span>
+                  <span v-if="activeSourceName" class="source-meta">
+                    <span v-if="generating" class="source-running">
+                      <span class="mini-spinner"></span>逐字生成中 · {{ formatCount(streamCodeLength) }} 字符
+                    </span>
+                    <template v-else>
+                      {{ activeLineCount }} 行 · {{ formatCount(activeCode.length) }} 字符
+                    </template>
+                  </span>
+                  <div class="source-actions">
+                    <button
+                      v-if="!generating && activeSourceName"
+                      type="button"
+                      class="mini-icon-btn"
+                      title="复制代码"
+                      aria-label="复制代码"
+                      @click="copyActiveCode"
+                    >
+                      <AppIcon name="copy" />
+                    </button>
+                  </div>
+                </div>
+                <div v-if="!fileNames.length" class="wb-state">
+                  <template v-if="generating">
+                    <span class="mini-spinner"></span>
+                    <h4>AI 正在生成代码</h4>
+                    <p>代码会一边生成一边显示在这里</p>
+                  </template>
+                  <template v-else>
+                    <h4>还没有可查看的源码</h4>
+                    <p>在左侧描述你的需求，生成完成后这里会显示完整代码</p>
+                  </template>
+                </div>
+                <div
+                  v-else
+                  id="stream-code-box"
+                  class="code-view"
+                  @scroll.passive="onCodeScroll"
+                >
+                  <div class="code-gutter" aria-hidden="true">
+                    <div v-for="n in activeLineCount" :key="n" class="code-ln">{{ n }}</div>
+                  </div>
+                  <pre class="source-pre"><code v-html="highlightedCode"></code><span v-if="generating" class="code-caret"></span></pre>
+                </div>
+              </div>
             </div>
           </div>
         </div>

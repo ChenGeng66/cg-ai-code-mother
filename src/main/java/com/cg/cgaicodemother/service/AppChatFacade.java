@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.cg.cgaicodemother.ai.dto.GeneratedCode;
 import com.cg.cgaicodemother.ai.dto.ProjectGenResult;
 import com.cg.cgaicodemother.dto.ChatToGenCodeDTO;
+import com.cg.cgaicodemother.dto.VisualSelectionDTO;
 import com.cg.cgaicodemother.entity.App;
 import com.cg.cgaicodemother.enums.AppGenerationTypeEnum;
 import com.cg.cgaicodemother.enums.BuildStatusEnum;
@@ -20,7 +21,9 @@ import com.cg.cgaicodemother.service.project.AppBuildService;
 import com.cg.cgaicodemother.service.project.AppBuildStorage;
 import com.cg.cgaicodemother.service.project.ProjectCodeStorage;
 import com.cg.cgaicodemother.service.project.ProjectGenerationService;
+import com.cg.cgaicodemother.service.visual.VisualSelectionPromptBuilder;
 import com.cg.cgaicodemother.utils.ToolCallJsonUtils;
+import com.cg.cgaicodemother.utils.VisualSelectionJsonUtils;
 import com.cg.cgaicodemother.vo.ChatHistoryVO;
 import com.cg.cgaicodemother.vo.ToolCallVO;
 import lombok.extern.slf4j.Slf4j;
@@ -113,6 +116,12 @@ public class AppChatFacade {
                 return;
             }
 
+            // 首次/继续判断与选中元素校验（前置失败不落库、不占限流）
+            boolean first = project ? isFirstProjectGeneration(app) : isFirstGeneration(app);
+            VisualSelectionDTO selection = normalizeVisualSelection(dto, first);
+            String selectionJson = selection == null ? null : VisualSelectionJsonUtils.toJson(selection);
+            String selectionBlock = selection == null ? "" : VisualSelectionPromptBuilder.buildBlock(selection);
+
             // 限流失败不落库（42900）；Redis 异常由 tryAcquire 抛 50300，同样不落库
             if (!rateLimiter.tryAcquire(userId)) {
                 safeSendError(emitter, ErrorCode.TOO_MANY_REQUESTS_ERROR.getCode(), "已有生成任务在进行中", null, null);
@@ -120,7 +129,6 @@ public class AppChatFacade {
             }
             acquired = true;
 
-            boolean first = project ? isFirstProjectGeneration(app) : isFirstGeneration(app);
             String requirement = resolveRequirement(first, dto, app);
             // 记忆装配在 startTurn 之前：当前轮尚未成功，不会进入记忆
             String memory = first ? null
@@ -128,12 +136,12 @@ public class AppChatFacade {
                     ChatMemoryService.NO_MEMORY_PLACEHOLDER);
 
             // 进入生成：受理即落库（user + assistant GENERATING 占位）
-            turn = chatMessageService.startTurn(app.getId(), requirement);
+            turn = chatMessageService.startTurn(app.getId(), requirement, selectionJson);
 
             if (project) {
-                handleProjectGeneration(app, type, first, requirement, memory, turn, trace, emitter);
+                handleProjectGeneration(app, type, first, requirement, memory, selectionBlock, turn, trace, emitter);
             } else {
-                handleNativeGeneration(app, type, first, requirement, memory, turn, emitter);
+                handleNativeGeneration(app, type, first, requirement, memory, selectionBlock, turn, emitter);
             }
         } catch (BusinessException e) {
             // 已受理的失败：收口为 FAILED 并带消息 id 推 SSE；前置失败 turn 为 null，不落库
@@ -160,7 +168,7 @@ public class AppChatFacade {
     // ==================== 原生（single / multi）链路：逻辑保持不变 ====================
 
     private void handleNativeGeneration(App app, AppGenerationTypeEnum type, boolean first,
-                                        String requirement, String memory,
+                                        String requirement, String memory, String selectionBlock,
                                         ChatMessageService.TurnMessages turn, SseEmitter emitter) {
         safeSendStatus(emitter, "GENERATING", first ? "AI 正在生成代码..." : "AI 正在优化代码...");
 
@@ -169,7 +177,7 @@ public class AppChatFacade {
             code = aiGenerationService.generate(requirement, type, emitter);
         } else {
             String currentCode = appCodeStorage.readCodeJson(type.getCode(), app.getId());
-            code = aiGenerationService.modify(currentCode, requirement, memory, type, emitter);
+            code = aiGenerationService.modify(currentCode, requirement, memory, type, selectionBlock, emitter);
         }
 
         safeSendStatus(emitter, "SAVING", "正在保存代码...");
@@ -197,13 +205,13 @@ public class AppChatFacade {
     // ==================== 工程项目（vue）链路：方案 18 3.8 ====================
 
     private void handleProjectGeneration(App app, AppGenerationTypeEnum type, boolean first,
-                                         String requirement, String memory,
+                                         String requirement, String memory, String selectionBlock,
                                          ChatMessageService.TurnMessages turn,
                                          List<ToolCallVO> trace, SseEmitter emitter) {
         safeSendStatus(emitter, "GENERATING", first ? "AI 正在生成工程项目..." : "AI 正在优化工程项目...");
 
         ProjectGenResult result = projectGenerationService.generate(
-                first, app.getId(), requirement, memory, emitter, trace);
+                first, app.getId(), requirement, memory, selectionBlock, emitter, trace);
         Path workDir = result.workDir();
 
         safeSendStatus(emitter, "SAVING", "正在保存工程代码...");
@@ -292,6 +300,69 @@ public class AppChatFacade {
                 : dto.getMessage();
         ThrowUtils.throwIf(StrUtil.isBlank(requirement), ErrorCode.APP_REQUIREMENT_ERROR, "需求不能为空");
         return requirement;
+    }
+
+    /**
+     * 校验并归一化选中元素摘要（方案 21 4.3）：未传返回 null；首次生成 / 未填写需求 / 超限 → 40000。
+     * 前置失败不落库、不占限流。
+     */
+    private VisualSelectionDTO normalizeVisualSelection(ChatToGenCodeDTO dto, boolean first) {
+        VisualSelectionDTO raw = dto.getVisualSelection();
+        if (raw == null) {
+            return null;
+        }
+        if (first) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "首次生成不支持选择页面元素");
+        }
+        if (StrUtil.isBlank(dto.getMessage())) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请填写修改需求");
+        }
+        VisualSelectionDTO normalized = raw.normalize();
+        if (StrUtil.isBlank(normalized.getTag()) || exceedsSelectionLimit(normalized)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "选中元素信息不合法");
+        }
+        String json = VisualSelectionJsonUtils.toJson(normalized);
+        if (json == null || json.length() > VisualSelectionDTO.MAX_TOTAL_JSON) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "选中元素信息不合法");
+        }
+        return normalized;
+    }
+
+    private static boolean exceedsSelectionLimit(VisualSelectionDTO s) {
+        if (len(s.getTag()) > VisualSelectionDTO.MAX_TAG
+                || len(s.getText()) > VisualSelectionDTO.MAX_TEXT
+                || len(s.getId()) > VisualSelectionDTO.MAX_ID
+                || len(s.getPath()) > VisualSelectionDTO.MAX_PATH
+                || len(s.getRoute()) > VisualSelectionDTO.MAX_ROUTE
+                || len(s.getPageTitle()) > VisualSelectionDTO.MAX_PAGE_TITLE) {
+            return true;
+        }
+        if (s.getClasses() != null) {
+            if (s.getClasses().size() > VisualSelectionDTO.MAX_CLASSES) {
+                return true;
+            }
+            for (String c : s.getClasses()) {
+                if (len(c) > VisualSelectionDTO.MAX_CLASS_LENGTH) {
+                    return true;
+                }
+            }
+        }
+        if (s.getAttrs() != null) {
+            if (s.getAttrs().size() > VisualSelectionDTO.MAX_ATTRS) {
+                return true;
+            }
+            for (Map.Entry<String, String> entry : s.getAttrs().entrySet()) {
+                if (entry.getValue() != null
+                        && entry.getValue().length() > VisualSelectionDTO.MAX_ATTR_VALUE) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int len(String s) {
+        return s == null ? 0 : s.length();
     }
 
     /** 原生首次判断：generated==0 或目录无 index.html（兜底） */
