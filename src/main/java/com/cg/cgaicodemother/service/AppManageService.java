@@ -25,6 +25,7 @@ import com.cg.cgaicodemother.service.ai.AppCodeStorage;
 import com.cg.cgaicodemother.service.ai.AppDeployStorage;
 import com.cg.cgaicodemother.service.project.AppBuildStorage;
 import com.cg.cgaicodemother.service.project.ProjectCodeStorage;
+import com.cg.cgaicodemother.service.visual.VisualEditHtmlInjector;
 import com.cg.cgaicodemother.vo.AppFileVO;
 import com.cg.cgaicodemother.vo.AppInfoVO;
 import com.cg.cgaicodemother.vo.MyAppStatsVO;
@@ -88,6 +89,7 @@ public class AppManageService {
     private final AppBuildStorage appBuildStorage;
     private final AppCodeDownloadService appCodeDownloadService;
     private final AppGenerationTypeRouter typeRouter;
+    private final VisualEditHtmlInjector visualEditHtmlInjector;
     private final String deployPublicBaseUrl;
     private final String uploadDir;
 
@@ -100,6 +102,7 @@ public class AppManageService {
                             AppBuildStorage appBuildStorage,
                             AppCodeDownloadService appCodeDownloadService,
                             AppGenerationTypeRouter typeRouter,
+                            VisualEditHtmlInjector visualEditHtmlInjector,
                             @Value("${deploy.public-base-url:http://localhost:8090}") String deployPublicBaseUrl,
                             @Value("${app.upload.dir:./uploads}") String uploadDir) {
         this.appMapper = appMapper;
@@ -111,6 +114,7 @@ public class AppManageService {
         this.appBuildStorage = appBuildStorage;
         this.appCodeDownloadService = appCodeDownloadService;
         this.typeRouter = typeRouter;
+        this.visualEditHtmlInjector = visualEditHtmlInjector;
         this.deployPublicBaseUrl = deployPublicBaseUrl;
         this.uploadDir = uploadDir;
     }
@@ -232,11 +236,23 @@ public class AppManageService {
 
     /** 预览：内联 HTML（归属校验后读取，受控接口）；工程项目走构建产物预览，不提供内联 HTML */
     public PreviewVO preview(Long appId) {
+        return preview(appId, false);
+    }
+
+    /**
+     * 预览：内联 HTML；{@code visualEdit=true} 时在返回前注入选择脚本（仅工作台使用，
+     * 详情页等只读预览不注入）。只改内存响应，落盘源码不变。
+     */
+    public PreviewVO preview(Long appId, boolean visualEdit) {
         Long userId = requireLoginUserId();
         App app = getOwnedApp(userId, appId);
         ThrowUtils.throwIf(AppGenerationTypeEnum.VUE.getCode().equals(app.getCodeGenType()),
                 ErrorCode.PARAMS_ERROR, "工程项目请使用构建产物预览接口");
-        return new PreviewVO(appCodeStorage.buildInlineHtml(app.getCodeGenType(), appId));
+        String html = appCodeStorage.buildInlineHtml(app.getCodeGenType(), appId);
+        if (visualEdit) {
+            html = visualEditHtmlInjector.inject(html);
+        }
+        return new PreviewVO(html);
     }
 
     /** 源码：原始文件列表（归属校验后读取，受控接口）；工程项目返回递归全部工程源码 */

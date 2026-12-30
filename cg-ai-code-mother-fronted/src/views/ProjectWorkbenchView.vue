@@ -5,11 +5,14 @@ import { message, Modal } from 'ant-design-vue'
 import AppIcon from '@/components/AppIcon.vue'
 import AppEditModal from '@/components/AppEditModal.vue'
 import ProjectFileTree from '@/components/ProjectFileTree.vue'
+import VisualSelectionChip from '@/components/VisualSelectionChip.vue'
+import VisualSelectionBadge from '@/components/VisualSelectionBadge.vue'
 import mascotAvatar from '@/assets/mascot-avatar.jpg'
 import { useAppDisplay } from '@/composables/useAppDisplay'
 import { highlightCode, codeKind } from '@/composables/useCodeHighlight'
 import { burstAt } from '@/composables/useConfetti'
 import { useProjectBuild } from '@/composables/useProjectBuild'
+import { useVisualSelection } from '@/composables/useVisualSelection'
 import { useUserStore } from '@/stores/user'
 import {
   chatToGenCodeApi,
@@ -35,6 +38,7 @@ import type {
   SseText,
   SseTool,
   ToolCallRecord,
+  VisualSelection,
 } from '@/types/app'
 
 const route = useRoute()
@@ -75,18 +79,14 @@ interface LiveCodeBlock {
   path: string
   status: 'running' | 'success'
   action: FileChangeAction | null
-  content: string
-  html: string
 }
 
 type LiveBlock = LiveTextBlock | LiveCodeBlock
 
 const liveBlocks = ref<LiveBlock[]>([])
 let liveBlockSeq = 0
-/** 本轮流式写入/修改后的文件内容快照（path → content） */
+/** 本轮流式写入/修改后的文件内容快照（path → content），用于右侧代码实时展示 */
 const liveFileContents = ref<Record<string, string>>({})
-/** 消息 id → 该轮改动文件的内容快照（用于「本次改动」卡片展开代码；刷新后回退到当前源码） */
-const messageFileContents = ref<Record<number, Record<string, string>>>({})
 const chatAutoFollow = ref(true)
 const composerShake = ref(false)
 let shakeTimer: ReturnType<typeof setTimeout> | undefined
@@ -122,6 +122,7 @@ async function handleBuildFinished(status: BuildStatus) {
   }
   if (status === 'SUCCESS') {
     await loadPreview()
+    returnToPreviewIfNeeded()
     message.success('项目构建成功，可以预览和部署啦')
   } else if (status === 'FAILED') {
     message.error('项目构建失败，请查看构建日志定位原因')
@@ -148,8 +149,19 @@ const rightTabs: { key: RightTab; label: string }[] = [
   { key: 'log', label: '构建日志' },
 ]
 
+/** 生成中自动切到源码页签后，生成结束且构建成功时自动切回预览 */
+const autoPreviewReturn = ref(false)
+
+function returnToPreviewIfNeeded() {
+  if (!autoPreviewReturn.value) return
+  autoPreviewReturn.value = false
+  rightTab.value = 'preview'
+}
+
 function switchTab(tab: RightTab) {
   rightTab.value = tab
+  // 用户手动切到源码/日志：视为主动查看，生成结束后不再强制拉回预览
+  if (tab !== 'preview') autoPreviewReturn.value = false
   if (tab === 'log') void refreshLog(true)
 }
 
@@ -159,6 +171,59 @@ const previewKey = ref(0)
 const previewLoading = ref(false)
 const previewError = ref('')
 
+/* ==================== 可视化修改：选择页面元素（方案 21） ==================== */
+const previewFrame = ref<HTMLIFrameElement | null>(null)
+const canSelectElement = computed(
+  () =>
+    loaded.value &&
+    buildStatus.value === 'SUCCESS' &&
+    Boolean(previewUrl.value) &&
+    !generating.value &&
+    !building.value &&
+    !previewLoading.value,
+)
+const selectHint = computed(() => {
+  if (buildStatus.value === 'BUILDING' || building.value) return '项目正在构建中，构建完成后可选择元素'
+  if (buildStatus.value === 'FAILED') return '项目构建失败，构建成功后可选择元素'
+  if (buildStatus.value !== 'SUCCESS') return '构建完成后可选择元素'
+  if (!previewUrl.value || previewLoading.value) return '预览加载中，请稍候'
+  if (generating.value) return '正在生成中，请稍候'
+  if (!agentReady.value) return '当前预览暂不支持选择元素，请刷新预览后重试'
+  if (selectingElement.value) return '点击右侧预览中的元素进行选择（按 Esc 取消）'
+  if (selectedElement.value) return '可直接点击预览中的其他元素替换；按 Esc 或点 × 清除'
+  return '在右侧预览中点选要修改的页面元素'
+})
+
+const {
+  selecting: selectingElement,
+  selected: selectedElement,
+  agentReady,
+  onFrameLoad,
+  toggleSelecting,
+  reselect: reselectElement,
+  clearSelection,
+  restoreSelection,
+  resetForPreview,
+} = useVisualSelection({
+  iframeRef: previewFrame,
+  // 预览 iframe 带 sandbox（无 allow-same-origin），文档 origin 为不透明 null：
+  // 宿主 → 子页面 postMessage 必须用 '*'，否则按精确 origin 发送会被浏览器丢弃导致握手无响应
+  getTargetOrigin: () => '*',
+  canOperate: canSelectElement,
+  onInvalidated: (reason) => {
+    message.info(
+      reason === 'route-change'
+        ? '页面已切换，请重新选择要修改的元素'
+        : '已选元素已不存在，请重新选择',
+    )
+  },
+})
+
+// 进入构建态（自动构建或手动重新构建）时清空已选与选择态
+watch(building, (value) => {
+  if (value) resetForPreview()
+})
+
 async function loadPreview() {
   if (!app.value || app.value.codeGenType !== 'vue') return
   if (buildStatus.value !== 'SUCCESS') return
@@ -167,9 +232,11 @@ async function loadPreview() {
   try {
     previewUrl.value = await fetchPreviewUrl()
     previewKey.value += 1
+    resetForPreview()
   } catch (e) {
     previewUrl.value = ''
     previewError.value = e instanceof Error ? e.message : '预览地址获取失败'
+    resetForPreview()
   } finally {
     previewLoading.value = false
   }
@@ -186,14 +253,33 @@ const sourceFiles = ref<AppFile[]>([])
 const sourceLoading = ref(false)
 const sourceError = ref(false)
 const activeFile = ref('')
+/** 右侧代码区打开的文件页签（生成中自动写入的文件会置顶并激活） */
+const openFiles = ref<string[]>([])
+/** 「全部文件」折叠面板开关 */
+const allFilesOpen = ref(false)
 
-const activeFileContent = computed(
-  () => sourceFiles.value.find((file) => file.path === activeFile.value)?.content || '',
+/** 正在写入 / 修改的文件路径（实时读自工具调用轨迹） */
+const runningFilePaths = computed<Set<string>>(() => {
+  const set = new Set<string>()
+  for (const call of liveToolCalls.value) {
+    if (call.status === 'running' && call.path && isCodeFileTool(call.tool)) {
+      set.add(call.path)
+    }
+  }
+  return set
+})
+
+const activeFileRunning = computed(
+  () => Boolean(activeFile.value) && runningFilePaths.value.has(activeFile.value),
 )
-const sourceFileMap = computed<Record<string, string>>(() => {
-  const map: Record<string, string> = {}
-  for (const file of sourceFiles.value) map[file.path] = file.content
-  return map
+
+/** 当前文件内容：生成中优先用本轮写入的最新内容，否则用已保存的工程源码 */
+const activeFileContent = computed(() => {
+  const path = activeFile.value
+  if (!path) return ''
+  const live = liveFileContents.value[path]
+  if (live !== undefined) return live
+  return sourceFiles.value.find((file) => file.path === path)?.content || ''
 })
 const highlightedCode = computed(() =>
   highlightCode(activeFileContent.value, codeKind(activeFile.value)),
@@ -201,6 +287,23 @@ const highlightedCode = computed(() =>
 const activeLineCount = computed(() =>
   activeFileContent.value ? activeFileContent.value.split('\n').length : 0,
 )
+
+function baseName(path: string) {
+  const index = path.lastIndexOf('/')
+  return index >= 0 ? path.slice(index + 1) : path
+}
+
+/** 文件页签图标类别（与文件树 ProjectFileTree 保持一致） */
+function fileIconKind(path: string) {
+  const name = baseName(path).toLowerCase()
+  if (name.endsWith('.vue')) return 'vue'
+  if (name.endsWith('.css')) return 'css'
+  if (name.endsWith('.js') || name.endsWith('.mjs') || name.endsWith('.ts') || name.endsWith('.json')) {
+    return 'js'
+  }
+  if (name.endsWith('.html') || name.endsWith('.htm')) return 'html'
+  return 'other'
+}
 
 function pickDefaultFile(files: AppFile[]) {
   const preferred = ['src/views/HomeView.vue', 'src/App.vue', 'src/main.js', 'src/main.ts']
@@ -211,24 +314,70 @@ function pickDefaultFile(files: AppFile[]) {
   return vueFile?.path || files[0]?.path || ''
 }
 
+/** 保证文件在右侧页签中存在；front=true 时放到最前（最近改动优先） */
+function ensureOpenFile(path: string, front = false) {
+  if (!path) return
+  const list = openFiles.value
+  if (!list.includes(path)) {
+    openFiles.value = front ? [path, ...list] : [...list, path]
+  } else if (front && list[0] !== path) {
+    openFiles.value = [path, ...list.filter((item) => item !== path)]
+  }
+}
+
+/** 右侧打开指定文件的代码并切到源码页签 */
+function focusCodeFile(path: string) {
+  if (!path) return
+  const exists =
+    liveFileContents.value[path] !== undefined ||
+    runningFilePaths.value.has(path) ||
+    sourceFiles.value.some((file) => file.path === path)
+  if (!exists) {
+    message.info('该文件当前不存在，可能已被后续修改或删除')
+    return
+  }
+  ensureOpenFile(path, true)
+  activeFile.value = path
+  autoPreviewReturn.value = false
+  rightTab.value = 'source'
+  allFilesOpen.value = false
+}
+
+/** 生成中：工具开始写/改文件时，右侧实时切到该文件 */
+function followLiveFile(path: string) {
+  if (!path) return
+  ensureOpenFile(path, true)
+  activeFile.value = path
+  allFilesOpen.value = false
+  rightTab.value = 'source'
+  autoPreviewReturn.value = true
+}
+
+function switchFile(path: string) {
+  ensureOpenFile(path)
+  activeFile.value = path
+  allFilesOpen.value = false
+  autoPreviewReturn.value = false
+  rightTab.value = 'source'
+}
+
 async function loadSourceFiles() {
   sourceLoading.value = true
   sourceError.value = false
   try {
     const files = await getPlatformSourceApi(appId)
     sourceFiles.value = files
+    // 只保留仍存在的打开页签（生成中被删除的文件会被移除）
+    openFiles.value = openFiles.value.filter((path) => files.some((file) => file.path === path))
     if (!activeFile.value || !files.some((file) => file.path === activeFile.value)) {
       activeFile.value = pickDefaultFile(files)
     }
+    if (activeFile.value) ensureOpenFile(activeFile.value)
   } catch {
     sourceError.value = true
   } finally {
     sourceLoading.value = false
   }
-}
-
-function selectFile(path: string) {
-  activeFile.value = path
 }
 
 async function copyText(text: string, tip: string) {
@@ -394,62 +543,41 @@ function toggleChanges(msg: ChatMessage) {
   expandedChanges.value = { ...expandedChanges.value, [msg.id]: !isChangesOpen(msg) }
 }
 
-/* ---- 「本次改动」文件行展开查看代码 ---- */
-const expandedFiles = ref<Record<string, boolean>>({})
-
-function fileKey(msg: ChatMessage, path: string) {
-  return `${msg.id}::${path}`
-}
-
-/** 新增/修改且已结束的文件行可展开查看代码；删除的文件没有代码 */
-function canPreviewFile(msg: ChatMessage, item: FileChangeItem) {
-  return (
-    !isStreamingAssistant(msg) &&
-    msg.status !== 'FAILED' &&
-    item.action !== 'delete' &&
-    !item.running
-  )
-}
-
-function isFileOpen(msg: ChatMessage, path: string) {
-  return !!expandedFiles.value[fileKey(msg, path)]
-}
-
-function toggleFile(msg: ChatMessage, path: string) {
-  const key = fileKey(msg, path)
-  const next = !expandedFiles.value[key]
-  expandedFiles.value = { ...expandedFiles.value, [key]: next }
-  if (
-    next &&
-    messageFileContents.value[msg.id]?.[path] === undefined &&
-    sourceFileMap.value[path] === undefined
-  ) {
-    void loadSourceFiles()
+/** 「本次改动」文件行：点击跳到右侧对应文件的代码页签 */
+function openChangeFile(item: FileChangeItem) {
+  if (item.action === 'delete') {
+    message.info('该文件已删除，没有可查看的代码')
+    return
   }
+  focusCodeFile(item.path)
 }
 
-function fileCodeOf(msgId: number, path: string) {
-  const snapshot = messageFileContents.value[msgId]
-  if (snapshot && snapshot[path] !== undefined) return snapshot[path]
-  return sourceFileMap.value[path] ?? ''
-}
-
-/** 已展开文件的高亮代码缓存（避免流式刷新时重复高亮） */
-const expandedFileCode = computed<Record<string, { content: string; html: string }>>(() => {
-  const out: Record<string, { content: string; html: string }> = {}
-  for (const key of Object.keys(expandedFiles.value)) {
-    if (!expandedFiles.value[key]) continue
-    const sep = key.indexOf('::')
-    const msgId = Number(key.slice(0, sep))
-    const path = key.slice(sep + 2)
-    const content = fileCodeOf(msgId, path)
-    out[key] = { content, html: content ? highlightCode(content, codeKind(path)) : '' }
+/** 生成中「STEP 卡片」：点击跳到右侧对应文件的代码页签 */
+function openStepFile(block: LiveCodeBlock) {
+  if (block.tool === 'delete_file' || block.action === 'delete') {
+    message.info('该文件已删除，没有可查看的代码')
+    return
   }
-  return out
+  focusCodeFile(block.path)
+}
+
+/** 生成中步骤卡片编号（按写入/修改/删除动作出现顺序 STEP 1、2、3…） */
+const liveStepNumbers = computed<Record<string, number>>(() => {
+  const map: Record<string, number> = {}
+  let n = 0
+  for (const block of liveBlocks.value) {
+    if (block.type === 'code') {
+      n += 1
+      map[block.key] = n
+    }
+  }
+  return map
 })
 
-function expandedFileOf(msg: ChatMessage, path: string) {
-  return expandedFileCode.value[fileKey(msg, path)] ?? { content: '', html: '' }
+function stepActionText(block: LiveCodeBlock) {
+  if (block.tool === 'delete_file' || block.action === 'delete') return '删除'
+  if (block.action === 'create') return '创建'
+  return '更新'
 }
 
 function triggerComposerShake() {
@@ -540,8 +668,12 @@ function appendLiveText(delta: string) {
   blocks.push({ type: 'text', key: `live-${liveBlockSeq}`, text: delta })
 }
 
-function isFileWriteTool(tool: string) {
+function isCodeFileTool(tool: string) {
   return tool === 'write_file' || tool === 'edit_file'
+}
+
+function isFileChangeTool(tool: string) {
+  return tool === 'write_file' || tool === 'edit_file' || tool === 'delete_file'
 }
 
 function pushLiveCodeStart(tool: string, path: string) {
@@ -553,8 +685,6 @@ function pushLiveCodeStart(tool: string, path: string) {
     path,
     status: 'running',
     action: null,
-    content: '',
-    html: '',
   })
 }
 
@@ -590,8 +720,10 @@ function onToolEvent(tool: SseTool) {
       summary: null,
       action: null,
     })
-    if (isFileWriteTool(tool.tool) && tool.path) {
+    if (isFileChangeTool(tool.tool) && tool.path) {
       pushLiveCodeStart(tool.tool, tool.path)
+      // 写/改文件时右侧实时切到该文件；删除文件只留步骤卡片，不切走
+      if (isCodeFileTool(tool.tool)) followLiveFile(tool.path)
     }
     scrollMessages()
     return
@@ -622,11 +754,22 @@ function onToolEvent(tool: SseTool) {
     target.summary = tool.summary ?? null
     target.action = tool.action ?? null
   }
-  // 写入/修改文件成功：把最新文件内容渲染为代码块（失败则移除占位，不展示错误代码）
-  if (isFileWriteTool(tool.tool) && tool.path) {
+  // 写入/修改/删除文件结束：步骤卡片转为完成态；写入内容同步到右侧代码实时展示（失败则移除占位）
+  if (isFileChangeTool(tool.tool) && tool.path) {
     const running = takeRunningCodeBlock(tool.tool, tool.path)
     if (tool.status === 'failed') {
       if (running) removeLiveBlock(running)
+    } else if (tool.tool === 'delete_file') {
+      let block = running
+      if (!block) {
+        pushLiveCodeStart(tool.tool, tool.path)
+        block = liveBlocks.value[liveBlocks.value.length - 1] as LiveCodeBlock
+      }
+      block.status = 'success'
+      block.action = 'delete'
+      const next = { ...liveFileContents.value }
+      delete next[tool.path]
+      liveFileContents.value = next
     } else if (typeof tool.content === 'string') {
       let block = running
       if (!block) {
@@ -635,11 +778,9 @@ function onToolEvent(tool: SseTool) {
       }
       block.status = 'success'
       block.action = (tool.action as FileChangeAction | null) ?? null
-      block.content = tool.content
-      block.html = highlightCode(tool.content, codeKind(tool.path))
       liveFileContents.value = { ...liveFileContents.value, [tool.path]: tool.content }
     } else if (running) {
-      removeLiveBlock(running)
+      running.status = 'success'
     }
   }
   scrollMessages()
@@ -736,13 +877,14 @@ function scrollMessages(force = false) {
   })
 }
 
-function pushUserMessage(text: string, id: number) {
+function pushUserMessage(text: string, id: number, selection?: VisualSelection | null) {
   messages.value.push({
     id,
     appId,
     role: 'user',
     content: text,
     status: 'SUCCESS',
+    visualSelection: selection ?? null,
     createTime: new Date().toISOString(),
   })
 }
@@ -788,9 +930,15 @@ async function recoverState() {
 }
 
 async function send(text = input.value.trim(), automatic = false) {
+  const selectionSnapshot = automatic ? null : selectedElement.value
   if (!automatic && !text) {
     triggerComposerShake()
-    message.warning('先告诉 LULU 你想怎么改吧')
+    if (selectionSnapshot) {
+      message.warning('请描述要如何修改这个元素')
+      nextTick(() => document.getElementById('projectChatInput')?.focus())
+    } else {
+      message.warning('先告诉 LULU 你想怎么改吧')
+    }
     return
   }
   if (generating.value || !loaded.value) return
@@ -805,11 +953,13 @@ async function send(text = input.value.trim(), automatic = false) {
   liveToolCalls.value = []
   liveBlocks.value = []
   liveFileContents.value = {}
+  autoPreviewReturn.value = false
   cancelTextFlush()
+  resetForPreview()
   chatAutoFollow.value = true
   const tempUserId = -Date.now()
   const tempAssistantId = tempUserId - 1
-  pushUserMessage(text, tempUserId)
+  pushUserMessage(text, tempUserId, selectionSnapshot)
   upsertAssistantMessage('', tempAssistantId)
   if (!automatic) input.value = ''
   scrollMessages(true)
@@ -832,16 +982,6 @@ async function send(text = input.value.trim(), automatic = false) {
       settled = true
       flushTextBufferSync()
       stageText.value = '工程代码已保存'
-      // 保存本轮写入/修改过的文件内容快照，供结束后「本次改动」卡片展开查看代码
-      if (
-        typeof result.assistantMessageId === 'number' &&
-        Object.keys(liveFileContents.value).length
-      ) {
-        messageFileContents.value = {
-          ...messageFileContents.value,
-          [result.assistantMessageId]: { ...liveFileContents.value },
-        }
-      }
       const trace: ToolCallRecord[] = liveToolCalls.value.map((item) => ({
         tool: item.tool,
         path: item.path ?? null,
@@ -878,6 +1018,8 @@ async function send(text = input.value.trim(), automatic = false) {
       const latest = await refreshStatus()
       if (latest === 'BUILDING') {
         startPolling()
+        // 修改完成即切回预览：构建中展示「正在构建」占位，构建成功后自动刷新出预览
+        returnToPreviewIfNeeded()
         message.success(
           deployStatus.value === 'DEPLOYED'
             ? '工程代码已更新并开始重新构建，重新部署后线上链接才会生效'
@@ -885,18 +1027,21 @@ async function send(text = input.value.trim(), automatic = false) {
         )
       } else if (latest === 'SUCCESS') {
         await loadPreview()
+        returnToPreviewIfNeeded()
         message.success(
           deployStatus.value === 'DEPLOYED'
             ? '工程代码已更新，重新部署后线上链接才会生效'
             : '工程项目生成完成，快在右边看看效果吧',
         )
       } else {
+        returnToPreviewIfNeeded()
         message.success('工程代码已保存')
       }
     },
     onError: (error) => {
       settled = true
       cancelTextFlush()
+      autoPreviewReturn.value = false
       if (
         typeof error.assistantMessageId === 'number' &&
         typeof error.userMessageId === 'number'
@@ -923,6 +1068,7 @@ async function send(text = input.value.trim(), automatic = false) {
           (item) => item.id !== tempUserId && item.id !== tempAssistantId,
         )
         if (!automatic) input.value = text
+        if (selectionSnapshot) restoreSelection(selectionSnapshot)
         scrollMessages(true)
         message.error(`生成失败（${error.code}）：${error.message}`)
       }
@@ -933,7 +1079,7 @@ async function send(text = input.value.trim(), automatic = false) {
       scrollMessages()
       if (!resultReceived && !settled) void recoverState()
     },
-  })
+  }, selectionSnapshot)
 }
 
 /* ==================== 部署 ==================== */
@@ -1367,6 +1513,7 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
             <div v-if="msg.role === 'user'" class="msg-row user">
               <div class="bubble bubble-user">
                 <span class="bubble-label">{{ userBubbleLabel(msg) }}</span>{{ msg.content }}
+                <VisualSelectionBadge v-if="msg.visualSelection" :selection="msg.visualSelection" />
               </div>
               <div class="avatar avatar-me">{{ meChar }}</div>
             </div>
@@ -1375,24 +1522,31 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
             <div v-else class="msg-row ai">
               <div class="avatar avatar-ai"><img :src="mascotAvatar" alt="LULU" /></div>
               <div class="msg-stack">
-                <!-- 生成中：按发生顺序展示文字段落与写入/修改文件的代码块 -->
+                <!-- 生成中：按发生顺序展示文字段落与写入/修改文件的步骤卡片（代码在右侧实时展示） -->
                 <template v-if="isStreamingAssistant(msg) && msg.status !== 'FAILED'">
                   <template v-for="block in liveBlocks" :key="block.key">
                     <div v-if="block.type === 'text'" class="bubble bubble-ai">
                       {{ block.text }}
                     </div>
-                    <div v-else class="live-code">
-                      <div class="live-code-head">
-                        <AppIcon name="code" />
-                        <span class="live-code-kind">
-                          {{ block.tool === 'edit_file' ? '修改文件' : '写入文件' }}
+                    <button
+                      v-else
+                      type="button"
+                      class="step-card"
+                      :class="{ running: block.status === 'running' }"
+                      :title="block.path"
+                      @click="openStepFile(block)"
+                    >
+                      <span class="step-no">STEP {{ liveStepNumbers[block.key] }}</span>
+                      <span class="step-ic"><AppIcon name="code" /></span>
+                      <span class="step-body">
+                        <span class="step-title">
+                          {{ stepActionText(block) }} {{ baseName(block.path) }}
                         </span>
-                        <span class="live-code-path" :title="block.path">{{ block.path }}</span>
-                        <span v-if="block.status === 'running'" class="mini-spinner"></span>
-                      </div>
-                      <pre v-if="block.content" class="live-code-pre"><code v-html="block.html"></code></pre>
-                      <div v-else class="live-code-wait">正在生成代码…</div>
-                    </div>
+                        <span class="step-path">{{ block.path }}</span>
+                      </span>
+                      <span v-if="block.status === 'running'" class="mini-spinner step-spin"></span>
+                      <AppIcon v-else name="check" class="step-check" />
+                    </button>
                   </template>
                   <div v-if="!liveBlocks.length" class="bubble bubble-ai">
                     <span class="m-typing"><i></i><i></i><i></i></span
@@ -1419,13 +1573,16 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
                   <template v-else>{{ msg.content }}</template>
                 </div>
 
-                <!-- 文件改动清单：只展示新增/修改/删除的文件，不展示工具名与调用次数 -->
+                <!-- 本次改动：历史消息汇总；点击文件行跳到右侧对应文件的代码页签 -->
                 <div
-                  v-if="msg.status !== 'FAILED' && fileChangesOf(msg).length"
+                  v-if="
+                    !isStreamingAssistant(msg) &&
+                    msg.status !== 'FAILED' &&
+                    fileChangesOf(msg).length
+                  "
                   class="file-card"
                 >
                   <button
-                    v-if="!isStreamingAssistant(msg)"
                     type="button"
                     class="file-card-head"
                     :aria-expanded="isChangesOpen(msg)"
@@ -1446,57 +1603,29 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
                     </span>
                     <span class="file-caret">{{ isChangesOpen(msg) ? '收起' : '展开' }}</span>
                   </button>
-                  <div v-else class="file-card-head live">
-                    <span class="mini-spinner"></span>
-                    <span>正在更新文件</span>
-                    <span class="file-counts">
-                      <span class="file-count">已改动 {{ fileChangeCounts(msg).total }} 个文件</span>
-                    </span>
-                  </div>
-                  <div
-                    v-if="isStreamingAssistant(msg) || isChangesOpen(msg)"
-                    class="file-list"
-                  >
+                  <div v-if="isChangesOpen(msg)" class="file-list">
                     <div
                       v-for="item in fileChangesOf(msg)"
                       :key="item.path"
                       class="file-item"
                     >
                       <button
-                        v-if="canPreviewFile(msg, item)"
                         type="button"
                         class="file-row file-row-btn"
-                        :class="{ open: isFileOpen(msg, item.path) }"
-                        :aria-expanded="isFileOpen(msg, item.path)"
-                        @click="toggleFile(msg, item.path)"
+                        :title="
+                          item.action === 'delete' ? '该文件已删除' : `查看 ${item.path} 的代码`
+                        "
+                        @click="openChangeFile(item)"
                       >
                         <span class="file-badge" :class="item.action">
                           {{ fileActionText(item.action) }}
                         </span>
-                        <span class="file-path" :title="item.path">{{ item.path }}</span>
-                        <span class="file-toggle">
-                          {{ isFileOpen(msg, item.path) ? '收起' : '代码' }}
+                        <span class="file-path">{{ item.path }}</span>
+                        <span v-if="item.running" class="mini-spinner file-spinner"></span>
+                        <span v-else class="file-toggle">
+                          {{ item.action === 'delete' ? '已删除' : '查看代码' }}
                         </span>
                       </button>
-                      <div v-else class="file-row">
-                        <span class="file-badge" :class="item.action">
-                          {{ fileActionText(item.action) }}
-                        </span>
-                        <span class="file-path" :title="item.path">{{ item.path }}</span>
-                        <span v-if="item.running" class="mini-spinner file-spinner"></span>
-                      </div>
-                      <div
-                        v-if="canPreviewFile(msg, item) && isFileOpen(msg, item.path)"
-                        class="file-code"
-                      >
-                        <pre
-                          v-if="expandedFileOf(msg, item.path).html"
-                          class="file-code-pre"
-                        ><code v-html="expandedFileOf(msg, item.path).html"></code></pre>
-                        <div v-else class="file-code-empty">
-                          当前源码中没有这个文件的内容（可能已被后续修改或删除）
-                        </div>
-                      </div>
                     </div>
                   </div>
                 </div>
@@ -1510,6 +1639,13 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
             <AppIcon name="info" /><span>{{ errorText }}</span>
           </div>
           <div class="composer sticker" :class="{ shake: composerShake }">
+            <VisualSelectionChip
+              v-if="selectedElement"
+              :selection="selectedElement"
+              class="ve-chip-inline"
+              @clear="clearSelection()"
+              @reselect="reselectElement"
+            />
             <label class="sr-only" for="projectChatInput">描述你想创建或优化的网站</label>
             <textarea
               id="projectChatInput"
@@ -1611,6 +1747,17 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
                           : '等待构建完成…'
                   }}
                 </div>
+                <button
+                  type="button"
+                  class="ve-toggle"
+                  :class="{ active: selectingElement }"
+                  :disabled="!canSelectElement || !agentReady"
+                  :title="selectHint"
+                  @click="toggleSelecting"
+                >
+                  <AppIcon name="magic" />
+                  <span>{{ selectingElement ? '选择中…' : selectedElement ? '重选元素' : '选择元素' }}</span>
+                </button>
                 <a
                   v-if="previewUrl"
                   class="browser-refresh"
@@ -1673,10 +1820,12 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
                 <iframe
                   v-else-if="previewUrl"
                   :key="previewKey"
+                  ref="previewFrame"
                   class="preview-frame wb-preview-frame"
                   :src="previewUrl"
                   sandbox="allow-scripts allow-forms allow-modals"
                   title="工程项目预览"
+                  @load="onFrameLoad"
                 />
                 <div v-else-if="previewLoading" class="preview-loading">
                   <span class="mini-spinner"></span>正在加载预览…
@@ -1697,25 +1846,53 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
             </div>
           </div>
 
-          <!-- 源码 -->
+          <!-- 源码：多文件 Tab 栏 + 行号代码（生成中实时跟随正在写入的文件） -->
           <div v-else-if="rightTab === 'source'" class="wb-source">
-            <div class="source-tree">
-              <div class="source-tree-head">
-                <AppIcon name="code" />
-                <span>工程文件</span>
-                <b>{{ sourceFiles.length }}</b>
+            <div class="code-tabs" role="tablist" aria-label="工程代码文件">
+              <div class="code-tab-scroll">
+                <button
+                  v-for="file in openFiles"
+                  :key="file"
+                  type="button"
+                  role="tab"
+                  class="code-tab"
+                  :class="{ active: activeFile === file }"
+                  :aria-selected="activeFile === file"
+                  :title="file"
+                  @click="switchFile(file)"
+                >
+                  <i class="ft-ic" :class="fileIconKind(file)"></i>
+                  <span class="code-tab-name">{{ baseName(file) }}</span>
+                  <span
+                    v-if="runningFilePaths.has(file)"
+                    class="mini-spinner code-tab-spin"
+                  ></span>
+                </button>
+                <span v-if="!openFiles.length" class="code-tab-empty">暂无打开的文件</span>
               </div>
-              <ProjectFileTree
-                :files="sourceFiles"
-                :active-path="activeFile"
-                @select="selectFile"
-              />
+              <button
+                type="button"
+                class="code-all-btn"
+                :class="{ active: allFilesOpen }"
+                :aria-expanded="allFilesOpen"
+                aria-controls="project-all-files"
+                @click="allFilesOpen = !allFilesOpen"
+              >
+                <AppIcon name="code" />
+                <span>全部文件</span>
+                <b v-if="sourceFiles.length">{{ sourceFiles.length }}</b>
+              </button>
             </div>
             <div class="source-view">
               <div class="source-head">
                 <span class="source-path" :title="activeFile">{{ activeFile || '未选择文件' }}</span>
                 <span v-if="activeFile" class="source-meta">
-                  {{ activeLineCount }} 行 · {{ activeFileContent.length }} 字符
+                  <span v-if="activeFileRunning" class="source-running">
+                    <span class="mini-spinner"></span>正在生成…
+                  </span>
+                  <template v-else>
+                    {{ activeLineCount }} 行 · {{ activeFileContent.length }} 字符
+                  </template>
                 </span>
                 <div class="source-actions">
                   <button
@@ -1747,11 +1924,49 @@ const typePillClass = computed(() => modeClass(app.value?.codeGenType))
                 <h4>源码加载失败</h4>
                 <button type="button" class="btn btn-ghost btn-sm" @click="loadSourceFiles">重试</button>
               </div>
+              <div
+                v-else-if="activeFileRunning && !activeFileContent"
+                class="wb-state"
+              >
+                <span class="mini-spinner"></span>
+                <h4>AI 正在生成 {{ baseName(activeFile) }}</h4>
+                <p>写入完成后这里会自动显示代码</p>
+              </div>
               <div v-else-if="!sourceFiles.length" class="wb-state">
                 <h4>{{ generating ? 'AI 正在生成工程文件' : '还没有工程源码' }}</h4>
                 <p>{{ generating ? '文件写入后会显示在这里' : '在左侧描述你的需求，LULU 会搭建出完整工程' }}</p>
               </div>
-              <pre v-else class="source-pre"><code v-html="highlightedCode"></code></pre>
+              <div v-else-if="activeFile" class="code-view">
+                <div class="code-gutter" aria-hidden="true">
+                  <div v-for="n in activeLineCount" :key="n" class="code-ln">{{ n }}</div>
+                </div>
+                <pre class="source-pre"><code v-html="highlightedCode"></code></pre>
+              </div>
+              <div v-else class="wb-state">
+                <h4>选择一个文件查看代码</h4>
+                <p>从上方文件页签或「全部文件」中选择一个文件</p>
+              </div>
+            </div>
+            <div v-if="allFilesOpen" class="code-all-mask" @click="allFilesOpen = false"></div>
+            <div v-if="allFilesOpen" id="project-all-files" class="code-all-pop">
+              <div class="code-all-head">
+                <AppIcon name="code" />
+                <span>全部工程文件</span>
+                <b>{{ sourceFiles.length }}</b>
+                <button
+                  type="button"
+                  class="mini-icon-btn"
+                  aria-label="关闭文件列表"
+                  @click="allFilesOpen = false"
+                >
+                  <AppIcon name="close" />
+                </button>
+              </div>
+              <ProjectFileTree
+                :files="sourceFiles"
+                :active-path="activeFile"
+                @select="switchFile"
+              />
             </div>
           </div>
 

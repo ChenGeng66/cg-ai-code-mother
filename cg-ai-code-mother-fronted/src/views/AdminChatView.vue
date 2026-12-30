@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import CutePager from '@/components/CutePager.vue'
+import VisualSelectionBadge from '@/components/VisualSelectionBadge.vue'
 import mascotAvatar from '@/assets/mascot-avatar.jpg'
 import { getAdminAppMessagesApi, listAdminChatMessagesApi } from '@/api/app'
 import { useAppDisplay } from '@/composables/useAppDisplay'
@@ -390,6 +391,7 @@ onMounted(fetchMessages)
                 正在生成中…
               </template>
               <template v-else>{{ msg.content }}</template>
+              <VisualSelectionBadge v-if="msg.visualSelection" :selection="msg.visualSelection" />
               <div v-if="msg.toolCalls && msg.toolCalls.length" class="drawer-tools">
                 调用了 {{ msg.toolCalls.length }} 个工具
               </div>

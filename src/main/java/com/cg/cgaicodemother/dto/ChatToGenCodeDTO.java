@@ -1,6 +1,7 @@
 package com.cg.cgaicodemother.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -25,4 +26,8 @@ public class ChatToGenCodeDTO implements Serializable {
     /** 本轮用户消息（1~2000 字符；首次可为空，回退 initPrompt） */
     @Size(max = 2000, message = "消息不能超过 2000 字符")
     private String message;
+
+    /** 可视化修改：用户选中的页面元素摘要（可选；不传 / null = 普通文字修改） */
+    @Valid
+    private VisualSelectionDTO visualSelection;
 }

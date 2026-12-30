@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS chat_message
     role       VARCHAR(16) NOT NULL COMMENT '角色：user / assistant',
     content    TEXT                  COMMENT '消息内容：user 存需求原文；assistant 成功存生成摘要、失败存可读错误文案',
     toolCalls  MEDIUMTEXT            COMMENT 'assistant 消息的工具调用轨迹 JSON（仅工程项目生成使用；user 消息为空）',
+    visualSelection MEDIUMTEXT       COMMENT 'user 消息的选中元素摘要 JSON（可视化修改；assistant 消息为空）',
     status     VARCHAR(16) NOT NULL DEFAULT 'SUCCESS' COMMENT '消息状态：user 固定 SUCCESS；assistant：GENERATING / SUCCESS / FAILED',
     createTime DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间（占位/用户消息为受理时刻）',
     PRIMARY KEY (id),

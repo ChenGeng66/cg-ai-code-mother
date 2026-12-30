@@ -174,6 +174,18 @@ export interface MyAppStats {
   notDeployed: number
 }
 
+/** 可视化修改：选中的页面元素摘要（对应后端 VisualSelectionVO） */
+export interface VisualSelection {
+  tag: string
+  text?: string
+  id?: string
+  classes?: string[]
+  attrs?: Record<string, string>
+  path?: string
+  route?: string
+  pageTitle?: string
+}
+
 /** 对话消息状态：user 固定 SUCCESS；assistant：GENERATING / SUCCESS / FAILED */
 export type ChatMessageStatus = 'GENERATING' | 'SUCCESS' | 'FAILED'
 
@@ -186,6 +198,8 @@ export interface ChatMessage {
   status?: ChatMessageStatus
   /** 工具调用轨迹（仅工程项目 assistant 消息有值） */
   toolCalls?: ToolCallRecord[] | null
+  /** 选中元素摘要（仅 user 消息可能非空） */
+  visualSelection?: VisualSelection | null
   createTime?: string | null
 }
 
@@ -208,6 +222,8 @@ export interface AdminChatMessage {
   content: string
   status?: ChatMessageStatus
   toolCalls?: ToolCallRecord[] | null
+  /** 选中元素摘要（仅 user 消息可能非空；管理端只读展示） */
+  visualSelection?: VisualSelection | null
   createTime?: string | null
 }
 

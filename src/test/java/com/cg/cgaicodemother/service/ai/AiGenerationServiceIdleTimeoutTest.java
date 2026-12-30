@@ -86,12 +86,12 @@ class AiGenerationServiceIdleTimeoutTest {
         }
 
         @Override
-        public TokenStream modifySingle(String currentCode, String memory, String requirement) {
+        public TokenStream modifySingle(String currentCode, String memory, String selectionBlock, String requirement) {
             return stream;
         }
 
         @Override
-        public TokenStream modifyMulti(String currentCode, String memory, String requirement) {
+        public TokenStream modifyMulti(String currentCode, String memory, String selectionBlock, String requirement) {
             return stream;
         }
     }

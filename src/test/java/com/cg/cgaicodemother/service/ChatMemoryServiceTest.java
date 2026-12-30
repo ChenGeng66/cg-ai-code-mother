@@ -79,6 +79,24 @@ class ChatMemoryServiceTest {
     }
 
     @Test
+    void visualSelection_appendsShortLabelToUserText() {
+        ChatMessage a1 = msg(2, "assistant", "已改好");
+        ChatMessage u1 = msg(1, "user", "把标题改成红色");
+        u1.setVisualSelection("{\"tag\":\"h3\",\"text\":\"活动策划\"}");
+        String memory = ChatMemoryService.assemble(List.of(a1), usersOf(u1), 4000);
+        assertEquals("第 1 轮 用户：把标题改成红色（选中页面元素：h3「活动策划」）\n第 1 轮 AI：已改好", memory);
+    }
+
+    @Test
+    void visualSelection_invalidJsonIgnoredWithoutBreakingMemory() {
+        ChatMessage a1 = msg(2, "assistant", "已改好");
+        ChatMessage u1 = msg(1, "user", "改一下");
+        u1.setVisualSelection("{bad-json");
+        String memory = ChatMemoryService.assemble(List.of(a1), usersOf(u1), 4000);
+        assertEquals("第 1 轮 用户：改一下\n第 1 轮 AI：已改好", memory);
+    }
+
+    @Test
     void missingUserRow_skipped() {
         ChatMessage a2 = msg(4, "assistant", "AI2");
         ChatMessage a1 = msg(2, "assistant", "AI1");

@@ -2,6 +2,7 @@ package com.cg.cgaicodemother.vo;
 
 import com.cg.cgaicodemother.entity.ChatMessage;
 import com.cg.cgaicodemother.utils.ToolCallJsonUtils;
+import com.cg.cgaicodemother.utils.VisualSelectionJsonUtils;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -23,6 +24,8 @@ public class ChatMessageVO implements Serializable {
     private String status;
     /** 工具调用轨迹（仅工程项目生成使用；原生应用为 null） */
     private List<ToolCallVO> toolCalls;
+    /** 选中元素摘要（仅 user 消息可能非空） */
+    private VisualSelectionVO visualSelection;
     private LocalDateTime createTime;
 
     public static ChatMessageVO from(ChatMessage message) {
@@ -33,6 +36,7 @@ public class ChatMessageVO implements Serializable {
         vo.setContent(message.getContent());
         vo.setStatus(message.getStatus());
         vo.setToolCalls(ToolCallJsonUtils.parse(message.getToolCalls()));
+        vo.setVisualSelection(VisualSelectionJsonUtils.parse(message.getVisualSelection()));
         vo.setCreateTime(message.getCreateTime());
         return vo;
     }

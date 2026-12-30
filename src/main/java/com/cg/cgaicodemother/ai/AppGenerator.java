@@ -61,9 +61,10 @@ public interface AppGenerator {
     /**
      * 继续修改（single 模式）：在已有单个 HTML 基础上按修改需求重新生成完整代码。
      *
-     * @param currentCode 当前应用代码（JSON 文件数组）
-     * @param memory      历史对话记忆（最近成功轮次摘要，无历史时为占位文案）
-     * @param requirement 本次修改需求
+     * @param currentCode    当前应用代码（JSON 文件数组）
+     * @param memory         历史对话记忆（最近成功轮次摘要，无历史时为占位文案）
+     * @param selectionBlock 选中元素上下文块（可视化修改；普通修改为空串）
+     * @param requirement    本次修改需求
      * @return 流式 token 句柄
      */
     @SystemMessage(fromResource = "prompts/app-generator-single-system.txt")
@@ -72,7 +73,7 @@ public interface AppGenerator {
             {{currentCode}}
 
             历史对话记忆（此前成功轮次，按时间从早到晚；仅用于理解迭代意图，若与当前代码或本次修改需求冲突，以当前代码和本次修改需求为准）：
-            {{memory}}
+            {{memory}}{{selectionBlock}}
 
             本次修改需求：{{requirement}}
 
@@ -80,14 +81,16 @@ public interface AppGenerator {
             """)
     TokenStream modifySingle(@V("currentCode") String currentCode,
                              @V("memory") String memory,
+                             @V("selectionBlock") String selectionBlock,
                              @V("requirement") String requirement);
 
     /**
      * 继续修改（multi 模式）：在已有三文件基础上按修改需求重新生成完整代码。
      *
-     * @param currentCode 当前应用代码（JSON 文件数组）
-     * @param memory      历史对话记忆（最近成功轮次摘要，无历史时为占位文案）
-     * @param requirement 本次修改需求
+     * @param currentCode    当前应用代码（JSON 文件数组）
+     * @param memory         历史对话记忆（最近成功轮次摘要，无历史时为占位文案）
+     * @param selectionBlock 选中元素上下文块（可视化修改；普通修改为空串）
+     * @param requirement    本次修改需求
      * @return 流式 token 句柄
      */
     @SystemMessage(fromResource = "prompts/app-generator-multi-system.txt")
@@ -96,7 +99,7 @@ public interface AppGenerator {
             {{currentCode}}
 
             历史对话记忆（此前成功轮次，按时间从早到晚；仅用于理解迭代意图，若与当前代码或本次修改需求冲突，以当前代码和本次修改需求为准）：
-            {{memory}}
+            {{memory}}{{selectionBlock}}
 
             本次修改需求：{{requirement}}
 
@@ -104,5 +107,6 @@ public interface AppGenerator {
             """)
     TokenStream modifyMulti(@V("currentCode") String currentCode,
                             @V("memory") String memory,
+                            @V("selectionBlock") String selectionBlock,
                             @V("requirement") String requirement);
 }

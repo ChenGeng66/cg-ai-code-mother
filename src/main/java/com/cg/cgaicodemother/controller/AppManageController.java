@@ -108,10 +108,11 @@ public class AppManageController {
         return Result.success(appManageService.listFeatured(appName, pageNum, pageSize));
     }
 
-    /** 预览（内联 HTML，归属校验后读取） */
+    /** 预览（内联 HTML，归属校验后读取）；visualEdit=true 时在返回前注入选择脚本（仅工作台使用） */
     @GetMapping("/{appId}/preview")
-    public Result<PreviewVO> preview(@PathVariable Long appId) {
-        return Result.success(appManageService.preview(appId));
+    public Result<PreviewVO> preview(@PathVariable Long appId,
+                                     @RequestParam(defaultValue = "false") boolean visualEdit) {
+        return Result.success(appManageService.preview(appId, visualEdit));
     }
 
     /** 源码（原始文件列表，归属校验后读取） */

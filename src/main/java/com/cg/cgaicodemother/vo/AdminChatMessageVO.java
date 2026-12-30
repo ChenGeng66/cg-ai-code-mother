@@ -29,5 +29,7 @@ public class AdminChatMessageVO implements Serializable {
     private String status;
     /** 工具调用轨迹（仅工程项目生成使用；原生应用为 null） */
     private List<ToolCallVO> toolCalls;
+    /** 选中元素摘要（仅 user 消息可能非空；管理端只读展示） */
+    private VisualSelectionVO visualSelection;
     private LocalDateTime createTime;
 }

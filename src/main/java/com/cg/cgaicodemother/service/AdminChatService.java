@@ -126,6 +126,7 @@ public class AdminChatService {
         vo.setContent(message.getContent());
         vo.setStatus(message.getStatus());
         vo.setToolCalls(com.cg.cgaicodemother.utils.ToolCallJsonUtils.parse(message.getToolCalls()));
+        vo.setVisualSelection(com.cg.cgaicodemother.utils.VisualSelectionJsonUtils.parse(message.getVisualSelection()));
         vo.setCreateTime(message.getCreateTime());
         App app = message.getAppId() == null ? null : appMap.get(message.getAppId());
         if (app != null) {

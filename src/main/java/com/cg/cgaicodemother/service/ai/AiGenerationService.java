@@ -103,14 +103,25 @@ public class AiGenerationService {
      */
     public GeneratedCode modify(String currentCode, String requirement, String memory,
                                 AppGenerationTypeEnum type, SseEmitter emitter) {
+        return modify(currentCode, requirement, memory, type, "", emitter);
+    }
+
+    /**
+     * 修改应用（带选中元素上下文，可视化修改）：选中块为空 / null 时等同于不带选中的修改。
+     *
+     * @param selectionBlock 由 VisualSelectionPromptBuilder 生成的受控上下文块（普通修改为空串）
+     */
+    public GeneratedCode modify(String currentCode, String requirement, String memory,
+                                AppGenerationTypeEnum type, String selectionBlock, SseEmitter emitter) {
         String safeMemory = (memory == null || memory.isBlank())
                 ? ChatMemoryService.NO_MEMORY_PLACEHOLDER : memory;
+        String safeSelectionBlock = selectionBlock == null ? "" : selectionBlock;
         return runWithRetry(
                 hint -> {
                     String prompt = hint == null ? requirement : withRetryHint(requirement, hint);
                     return type.isMulti()
-                            ? appGenerator.modifyMulti(currentCode, safeMemory, prompt)
-                            : appGenerator.modifySingle(currentCode, safeMemory, prompt);
+                            ? appGenerator.modifyMulti(currentCode, safeMemory, safeSelectionBlock, prompt)
+                            : appGenerator.modifySingle(currentCode, safeMemory, safeSelectionBlock, prompt);
                 },
                 type,
                 emitter
